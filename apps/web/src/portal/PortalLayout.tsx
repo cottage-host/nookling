@@ -75,6 +75,16 @@ function usePortalMessenger(show: boolean | undefined, contactId: string | null)
       cancelled = true;
     };
   }, [show, contactId]);
+
+  // Leaving the portal for the staff app (it's the same single-page app): take the messenger with us.
+  useEffect(
+    () => () => {
+      wantMessenger = false;
+      if (messenger()?.loaded) messenger()!("shutdown");
+      bootedFor = undefined;
+    },
+    [],
+  );
 }
 
 export function PortalLayout() {
