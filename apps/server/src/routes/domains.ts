@@ -6,13 +6,17 @@ import { db, schema } from "../db/index.js";
 import { config } from "../config.js";
 import { type AppEnv, requireAdmin } from "../lib/auth.js";
 import { badRequest, notFound } from "../lib/errors.js";
+import { effectiveModules, getSetting } from "../lib/settings.js";
 import {
+  AREAS,
+  AREA_ROOT,
   type Area,
   allBases,
   appHost,
   areaOfPath,
   ensureDomains,
   findDomain,
+  listDomains,
   publicBase,
   publicUrl,
   refreshDomains,
@@ -47,7 +51,7 @@ const dto = (d: typeof schema.customDomains.$inferSelect) => ({
   lastCheckedAt: d.lastCheckedAt,
   verifiedAt: d.verifiedAt,
   createdAt: d.createdAt,
-  url: publicUrl(d.area, d.area === "help" ? "/help" : d.area === "status" ? "/status" : "/"),
+  url: publicUrl(d.area, AREA_ROOT[d.area]),
 });
 
 /**
@@ -72,7 +76,7 @@ domainsRoutes.get("/", requireAdmin, async (c) => {
 });
 
 domainsRoutes.post("/", requireAdmin, async (c) => {
-  const body = z.object({ hostname: hostnameSchema, area: z.enum(["help", "portal", "status"]) }).parse(await c.req.json());
+  const body = z.object({ hostname: hostnameSchema, area: z.enum(AREAS as [Area, ...Area[]]) }).parse(await c.req.json());
   if (body.hostname === appHost()) throw badRequest(`${body.hostname} is this install's main address (APP_URL)`);
   const existing = await db.query.customDomains.findFirst({ where: eq(schema.customDomains.hostname, body.hostname) });
   if (existing) throw badRequest(`${body.hostname} is already added`);
@@ -120,10 +124,36 @@ function linkFor(hostArea: Area, hostname: string, internal: string): Link {
 const isAssetPath = (p: string) =>
   p === "/api" || p.startsWith("/api/") || p.startsWith("/assets/") || p === "/widget.js" || p.startsWith("/widget/") || p === "/ws" || /\/[^/]+\.[a-z0-9]{1,8}$/i.test(p);
 
+/** Internal path of the page "/" opens on: the first enabled module, in the portal's order. */
+async function firstModulePath() {
+  const m = effectiveModules(await getSetting("workspace"));
+  return m.feedback ? "/feedback" : m.help ? "/help" : m.changelog ? "/changelog" : m.roadmap ? "/roadmap" : m.status ? "/status" : null;
+}
+
+/** On APP_URL's host: the custom domain a public page belongs on, if it has one. */
+async function canonicalFromAppHost(internal: string): Promise<string | null> {
+  const pa = areaOfPath(internal);
+  if (pa === "admin" || pa === "shared") return null;
+  if (internal === "/") {
+    if (publicBase("portal").area) return publicUrl("portal", "/");
+    const first = await firstModulePath();
+    const fa = first ? areaOfPath(first) : null;
+    return first && fa && fa !== "admin" && fa !== "shared" && publicBase(fa).area ? publicUrl(fa, first) : null;
+  }
+  return publicBase(pa).area ? publicUrl(pa, internal) : null;
+}
+
+const withHost = (html: string, host: unknown) => {
+  const script = `<script>window.__NOOKLING_HOST__=${JSON.stringify(host).replace(/</g, "\\u003c")}</script>`;
+  return html.includes("</head>") ? html.replace("</head>", `${script}</head>`) : script + html;
+};
+
 /**
  * On a custom domain: redirects /admin to APP_URL, sends other areas' pages to their canonical host,
  * canonicalizes internal paths (/status/history → /history) and serves index.html with
- * `window.__NOOKLING_HOST__` so the web app maps paths the same way. Other hosts fall through.
+ * `window.__NOOKLING_HOST__` so the web app maps paths the same way.
+ * On APP_URL's host, once a custom domain is verified: sends public pages to their custom domain and
+ * tells the web app where each area lives, so its links go straight there.
  */
 export function customHostPages(readIndex: () => string | null): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
@@ -132,7 +162,14 @@ export function customHostPages(readIndex: () => string | null): MiddlewareHandl
     if (isAssetPath(url.pathname)) return next();
     await ensureDomains();
     const d = requestDomain(c);
-    if (!d) return next();
+    if (!d) {
+      if (!listDomains().some((x) => x.status === "verified")) return next();
+      const target = await canonicalFromAppHost(url.pathname);
+      if (target) return c.redirect(target + url.search, 302);
+      const html = readIndex();
+      if (!html) return next();
+      return c.html(withHost(html, { area: null, hostname: stripPort(requestHost(c)), appUrl: config.appUrl, bases: allBases() }));
+    }
 
     const hostname = stripPort(requestHost(c));
     const link = linkFor(d.area, hostname, toInternal(d.area, url.pathname));
@@ -141,8 +178,6 @@ export function customHostPages(readIndex: () => string | null): MiddlewareHandl
 
     const html = readIndex();
     if (!html) return next();
-    const host = { area: d.area, hostname, appUrl: config.appUrl, bases: allBases() };
-    const script = `<script>window.__NOOKLING_HOST__=${JSON.stringify(host).replace(/</g, "\\u003c")}</script>`;
-    return c.html(html.includes("</head>") ? html.replace("</head>", `${script}</head>`) : script + html);
+    return c.html(withHost(html, { area: d.area, hostname, appUrl: config.appUrl, bases: allBases() }));
   };
 }

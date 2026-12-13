@@ -1,9 +1,13 @@
 /**
  * Custom domains: customer-facing hostnames that serve one public area of the workspace.
  *
- *   help.acme.com      → help center   (internal /help/…,   external /, /articles/…, /collections/…)
- *   feedback.acme.com  → feedback portal (boards, roadmap, changelog; paths unchanged)
- *   status.acme.com    → status page   (internal /status/…, external /, /history, /incidents/…)
+ *   help.acme.com      → help center   (internal /help/…,      external /, /articles/…, /collections/…)
+ *   feedback.acme.com  → feedback portal (boards and posts; paths unchanged)
+ *   status.acme.com    → status page   (internal /status/…,    external /, /history, /incidents/…)
+ *   changes.acme.com   → changelog     (internal /changelog/…, external /, /<entry>)
+ *   roadmap.acme.com   → roadmap       (internal /roadmap,     external /)
+ *
+ * An area without a domain of its own is served by the feedback portal's domain, if there is one.
  *
  * "Internal" paths are the ones the web app's router and the rest of the server use (`/status/incidents/1`).
  * "External" paths are what a visitor sees on a custom domain (`/incidents/1`). The same mapping lives in
@@ -14,8 +18,10 @@ import { asc } from "drizzle-orm";
 import { db, schema } from "../db/index.js";
 import { config } from "../config.js";
 
-export type Area = "help" | "portal" | "status";
-export const AREAS: Area[] = ["help", "portal", "status"];
+export type Area = "help" | "portal" | "status" | "changelog" | "roadmap";
+export const AREAS: Area[] = ["help", "portal", "status", "changelog", "roadmap"];
+/** Each area's home page, as an internal path. */
+export const AREA_ROOT: Record<Area, string> = { help: "/help", portal: "/", status: "/status", changelog: "/changelog", roadmap: "/roadmap" };
 export type CustomDomain = typeof schema.customDomains.$inferSelect;
 
 /* ── Path mapping ── */
@@ -29,6 +35,8 @@ const RULES: Record<Area, [string, string][]> = {
     ["", "/help"],
   ],
   status: [["", "/status"]],
+  changelog: [["", "/changelog"]],
+  roadmap: [["", "/roadmap"]],
   portal: [["", ""]],
 };
 /** Pages every area serves as-is (sign-in, embeds). */
@@ -40,6 +48,8 @@ export function areaOfPath(p: string): Area | "admin" | "shared" {
   if (under(p, "/admin")) return "admin";
   if (under(p, "/help")) return "help";
   if (under(p, "/status")) return "status";
+  if (under(p, "/changelog")) return "changelog";
+  if (under(p, "/roadmap")) return "roadmap";
   if (SHARED.some((s) => under(p, s))) return "shared";
   return "portal";
 }
@@ -109,7 +119,7 @@ export function domainOrigin(hostname: string) {
 
 type Base = { origin: string; area: Area | null };
 
-/** Canonical base for an area: its verified domain, else a verified portal domain (help/status), else APP_URL. */
+/** Canonical base for an area: its verified domain, else a verified portal domain, else APP_URL. */
 export function publicBase(area: Area): Base {
   const own = domains.find((d) => d.area === area && d.status === "verified");
   if (own) return { origin: domainOrigin(own.hostname), area };
@@ -128,7 +138,7 @@ export function publicUrl(area: Area, internalPath: string) {
   return base.origin + ext + query;
 }
 
-/** The bases the web app needs to build cross-area links on a custom domain. */
+/** The bases the web app needs to build cross-area links (on a custom domain, or on APP_URL once any exist). */
 export const allBases = () => Object.fromEntries(AREAS.map((a) => [a, publicBase(a)])) as Record<Area, Base>;
 
 function splitQuery(p: string): [string, string] {
