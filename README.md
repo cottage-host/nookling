@@ -17,6 +17,10 @@
 </p>
 
 <p align="center">
+  <a href="https://cottage.host/deploy/nookling"><img src="https://cottage.host/badge.svg" alt="Deploy on Cottage"></a>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-inbox-dark.png">
     <img src="assets/screenshot-inbox-light.png" alt="The Nookling inbox: team inboxes, tags and priority in the list, a conversation with an internal note, quick replies and assignment history, and the customer's details and company">
@@ -37,7 +41,11 @@ Nookling is an open-source alternative to Intercom and Featurebase.
 
 ## Run it
 
-Nookling ships as a multi-arch image (`linux/amd64`, `linux/arm64`) at `ghcr.io/cottage-host/nookling`. You need Docker with Compose.
+The quickest way to run Nookling is a managed install on Cottage:
+
+[![Deploy on Cottage](https://cottage.host/badge.svg)](https://cottage.host/deploy/nookling)
+
+To host it yourself, Nookling ships as a multi-arch image (`linux/amd64`, `linux/arm64`) at `ghcr.io/cottage-host/nookling`. You need Docker with Compose.
 
 ```sh
 curl -O https://raw.githubusercontent.com/cottage-host/nookling/main/docker-compose.yml
