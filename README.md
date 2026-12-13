@@ -113,14 +113,16 @@ Serve the public parts on your own hostnames, like Featurebase or Intercom help 
 | Domain | Serves |
 | --- | --- |
 | `help.acme.com` | Help center at `/`, articles at `/articles/…` |
-| `feedback.acme.com` | Feedback boards, roadmap and changelog |
+| `feedback.acme.com` | Feedback boards and posts, plus the roadmap and changelog unless they have their own domain |
+| `changes.acme.com` | Changelog at `/`, entries at `/<slug>` |
+| `roadmap.acme.com` | Roadmap at `/` |
 | `status.acme.com` | Status page at `/`, incidents at `/incidents/…` |
 
 1. In **Settings → Custom domains**, add the hostname and choose what it serves.
 2. At your DNS provider, create a `CNAME` from that hostname to `APP_URL`'s host (or an `A` record to its IP).
 3. Click **Check DNS**. Nookling resolves the name and requests `http(s)://<domain>/api/health` with a random token, so a domain is only marked verified when it really reaches this install.
 
-The admin stays on `APP_URL` (`/admin` on a custom domain redirects there), and `/api` works on every host. Emails, RSS feeds and API `url` fields link to the verified domain for each area. Portal sign-in works on custom domains: cookies are host-only, magic links come back to the domain they were requested on, and SSO runs through `APP_URL`'s callback and then hands the session back.
+The admin stays on `APP_URL` (`/admin` on a custom domain redirects there), and `/api` works on every host. Once a domain is verified, public pages opened on `APP_URL` (its home page included) redirect to the domain they belong on. Emails, RSS feeds and API `url` fields link to the verified domain for each area. Portal sign-in works on custom domains: cookies are host-only, magic links come back to the domain they were requested on, and SSO runs through `APP_URL`'s callback and then hands the session back.
 
 **HTTPS with the bundled Caddy.** Point DNS for `APP_URL`'s host and your custom domains at the server, set `TRUST_PROXY=true` in `.env`, then run:
 
