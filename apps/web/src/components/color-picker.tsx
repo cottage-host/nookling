@@ -227,7 +227,7 @@ export function ColorPicker({
           ref={anchor}
           className={cx(
             "inline-flex h-9 w-40 items-center gap-2 rounded-lg border bg-card pr-1 pl-1 focus-within:ring-2",
-            invalid ? "border-danger focus-within:ring-danger/15" : "border-line-2 focus-within:border-brand focus-within:ring-brand/15",
+            invalid ? "border-danger focus-within:ring-danger/15" : "border-line-2 focus-within:border-pine focus-within:ring-pine/15",
             open && !invalid && "border-brand ring-2 ring-brand/15",
             className,
           )}

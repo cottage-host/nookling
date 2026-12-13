@@ -243,7 +243,7 @@ function ModuleOff({ label, canEnable }: { label: string; canEnable: boolean }) 
         icon={<PowerOff className="size-8" />}
         title={`${label} is turned off`}
         body={canEnable ? "Turn it back on in Settings → General. Everything in it is kept." : "An admin can turn it back on in Settings. Everything in it is kept."}
-        action={canEnable && <Link to="/admin/settings/general" className="text-sm font-medium text-brand underline underline-offset-2">Open settings</Link>}
+        action={canEnable && <Link to="/admin/settings/general" className="text-sm font-medium text-pine underline underline-offset-2">Open settings</Link>}
       />
     </div>
   );

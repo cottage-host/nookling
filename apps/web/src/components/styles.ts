@@ -8,12 +8,13 @@ const twMerge = extendTailwindMerge({ extend: { theme: { radius: ["panel"], shad
 export const cx = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
 /**
- * The one focus treatment for text fields: brand border plus a soft brand ring on the visible box.
+ * The one focus treatment for text fields: brand border plus a soft brand ring on the visible box
+ * (pine is the brand colour, adjusted to stay readable; see lib/accent.ts).
  * Use `focusRing` on a bordered field; when a borderless field sits inside a bordered container
  * (composers, editors), put `focusWithinRing` on the container and `bareField` on the field.
  */
-export const focusRing = "focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15";
-export const focusWithinRing = "focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15";
+export const focusRing = "focus:border-pine focus:outline-none focus:ring-2 focus:ring-pine/15";
+export const focusWithinRing = "focus-within:border-pine focus-within:ring-2 focus-within:ring-pine/15";
 export const bareField = "w-full border-0 bg-transparent text-ink placeholder:text-faint shadow-none outline-none ring-0 focus:outline-none focus-visible:outline-none";
 export const field = `w-full rounded-lg border border-line-2 bg-card px-3 text-sm text-ink placeholder:text-faint ${focusRing}`;
 /** Floating surface for dropdowns, menus and popovers. */

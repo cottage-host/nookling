@@ -127,7 +127,7 @@ export function GifPicker({ appKey, customerId, onPick, onClose }: { appKey: str
                       type="button"
                       title={i.title}
                       aria-label={i.title || "GIF"}
-                      className="block w-full overflow-hidden rounded-lg bg-ink/5 bg-cover bg-center hover:ring-2 hover:ring-brand"
+                      className="block w-full overflow-hidden rounded-lg bg-ink/5 bg-cover bg-center hover:ring-2 hover:ring-pine"
                       style={{ aspectRatio: `${t.width || 1} / ${t.height || 1}`, backgroundImage: i.blur_preview ? `url(${i.blur_preview})` : undefined }}
                       onClick={() => {
                         shareTrigger(appKey, i.slug, customerId, q.trim());

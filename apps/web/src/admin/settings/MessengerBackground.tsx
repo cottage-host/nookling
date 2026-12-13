@@ -102,7 +102,7 @@ export function BackgroundFields({ value, color, dark, onChange }: { value: Back
         <Field label="Image" hint="A wide photo or illustration, at least 800 × 600. It's cropped to fill the header.">
           <div className="flex gap-2">
             <Input value={value.imageUrl ?? ""} onChange={(e) => set({ imageUrl: e.target.value.trim() || null })} placeholder="https://…" />
-            <label className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border border-line-2 bg-card px-4 text-sm font-medium whitespace-nowrap text-ink hover:bg-paper focus-within:ring-2 focus-within:ring-brand/15">
+            <label className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border border-line-2 bg-card px-4 text-sm font-medium whitespace-nowrap text-ink hover:bg-paper focus-within:ring-2 focus-within:ring-pine/15">
               Upload
               <input
                 type="file"

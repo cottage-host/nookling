@@ -69,7 +69,7 @@ function useSection<K extends keyof Settings>(key: K) {
 }
 
 /** Outline-button look for file inputs wrapped in a <label>. */
-const uploadLabel = "inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border border-line-2 bg-card px-4 text-sm font-medium whitespace-nowrap text-ink hover:bg-paper focus-within:ring-2 focus-within:ring-brand/15";
+const uploadLabel = "inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border border-line-2 bg-card px-4 text-sm font-medium whitespace-nowrap text-ink hover:bg-paper focus-within:ring-2 focus-within:ring-pine/15";
 
 /** Divided group of toggles inside a settings section. */
 function ToggleGroup({ children }: { children: ReactNode }) {
@@ -300,7 +300,7 @@ function MessengerSettings() {
           <Toggle label="Hide the launcher" description="Open the messenger only from your own button with Nookling('show')." checked={draft.hideLauncher} onChange={(v) => set({ hideLauncher: v })} />
         </ToggleGroup>
         {draft.gifs && (
-          <Field label="KLIPY app key" hint={<>Create a free key at <a href="https://partner.klipy.com/" target="_blank" rel="noreferrer" className="text-brand underline">partner.klipy.com</a>. Visitors' browsers search KLIPY with it directly, as KLIPY requires, so it isn't secret.</>}>
+          <Field label="KLIPY app key" hint={<>Create a free key at <a href="https://partner.klipy.com/" target="_blank" rel="noreferrer" className="text-pine underline">partner.klipy.com</a>. Visitors' browsers search KLIPY with it directly, as KLIPY requires, so it isn't secret.</>}>
             <Input value={draft.klipyAppKey} onChange={(e) => set({ klipyAppKey: e.target.value.trim() })} placeholder="Your app key" className="font-mono text-[13px]" />
           </Field>
         )}
