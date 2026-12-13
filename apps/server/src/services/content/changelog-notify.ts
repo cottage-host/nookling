@@ -162,7 +162,7 @@ export async function notifyDueEntries() {
 }
 
 let started = false;
-/** Tiny scheduler for scheduled releases, started lazily by the changelog router. */
+/** Sends the notification for a scheduled release once its time passes. Started by startWorkers(), after migrations. */
 export function startChangelogScheduler() {
   if (started || config.disableWorkers) return;
   started = true;

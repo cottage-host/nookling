@@ -13,7 +13,6 @@ import {
   emailFromUnsubscribeToken,
   notifyEntry,
   sendSubscribedEmail,
-  startChangelogScheduler,
   unsubscribe,
 } from "../services/content/changelog-notify.js";
 
@@ -21,9 +20,6 @@ import { emitEntryIfWentLive } from "../services/webhooks/events.js";
 import { publicUrl } from "../lib/domains.js";
 
 export const changelog = new Hono<AppEnv>();
-
-// Scheduled releases get their notification when their time passes.
-startChangelogScheduler();
 
 const { changelogEntries: entries, changelogReactions: reactions, subscribers } = schema;
 type Entry = typeof entries.$inferSelect;
