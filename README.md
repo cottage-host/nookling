@@ -208,7 +208,7 @@ Nookling uses calendar versioning: `YEAR.MONTH.PATCH`, such as `2026.12.0`. Ther
 
 ### Cutting a release
 
-For maintainers. Pushing a tag on `main` runs the checks, publishes the image tags above and creates a GitHub release. Its notes list the merged pull requests, grouped by label (`breaking`, `security`, `enhancement`, `bug`, `documentation`, `dependencies`). Pull requests labelled `release` are left out. A tag with a suffix, such as `v2027.1.0-rc.1`, is published as a prerelease and doesn't move `latest`.
+For maintainers. Pushing a tag on `main` runs the checks, publishes the image tags above and creates a GitHub release. Its notes list the merged pull requests, grouped by label (`breaking`, `security`, `enhancement`, `bug`, `documentation`, `dependencies`). Pull requests labelled `release` (the monthly `develop` → `main` merge) are left out, so a fix release's pull request takes its `bug` or `security` label instead. A tag with a suffix, such as `v2027.1.0-rc.1`, is published as a prerelease and doesn't move `latest`.
 
 **Monthly release:** open a pull request from `develop` to `main` with the `release` label, merge it with **Create a merge commit** (not squash, so the branches stay in step), then tag the merge:
 
@@ -223,7 +223,7 @@ git push origin v2026.12.0
 ```sh
 git switch -c fix/export-timeout origin/main
 git cherry-pick <commit>
-git push -u origin fix/export-timeout     # pull request into main, labelled release
+git push -u origin fix/export-timeout     # pull request into main, labelled bug or security
 git switch main && git pull
 git tag v2026.12.1
 git push origin v2026.12.1
