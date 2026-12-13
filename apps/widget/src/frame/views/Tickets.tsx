@@ -377,13 +377,14 @@ const STEPS: { id: TicketState; label: string }[] = [
 function TicketCard({ ticket, messages }: { ticket: TicketInfo; messages: Message[] }) {
   const reachedAt = new Map<string, string>();
   reachedAt.set("submitted", ticket.createdAt);
-  // Ticket types can rename states: use the names the events carried, and the live one for the current state.
+  // Ticket types can rename states: use the type's current names, falling back to what the events carried.
   const labels = new Map<string, string>(STEPS.map((x) => [x.id, x.label]));
   for (const m of messages) {
     if (m.event?.kind !== "ticket_state" || typeof m.event.to !== "string") continue;
     reachedAt.set(m.event.to, m.createdAt);
     if (typeof m.event.customerLabel === "string" && m.event.customerLabel) labels.set(m.event.to, m.event.customerLabel);
   }
+  for (const [k, v] of Object.entries(ticket.stateLabels ?? {})) if (v) labels.set(k, v);
   labels.set(ticket.state, ticket.stateLabel);
   const ids: TicketState[] = ticket.state === "waiting_on_customer" ? ["submitted", "in_progress", "waiting_on_customer", "resolved"] : STEPS.map((x) => x.id);
   const current = ids.indexOf(ticket.state);

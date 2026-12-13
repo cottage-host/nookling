@@ -216,6 +216,8 @@ export function publicTicketDTO(conv: Conversation, type: TicketType | undefined
     title: conv.ticketTitle ?? type?.name ?? "Ticket",
     state,
     stateLabel: stateLabel(type, state).customerLabel,
+    /** What the customer sees for every state, for the progress steps. */
+    stateLabels: Object.fromEntries(TICKET_STATES.map((k) => [k, stateLabel(type, k).customerLabel])) as Record<TicketState, string>,
     type: type ? { id: type.id, name: type.name, icon: type.icon } : null,
     attributes: (type?.attributes ?? [])
       .filter((a) => a.visibleToCustomer && !isEmpty(attrs[a.id]))
