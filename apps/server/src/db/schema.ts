@@ -200,9 +200,8 @@ export const conversations = pgTable(
     id: id(),
     /** Human-friendly incrementing number, shown as #123. */
     number: integer("number").generatedAlwaysAsIdentity(),
-    contactId: text("contact_id")
-      .notNull()
-      .references(() => contacts.id, { onDelete: "cascade" }),
+    /** Null only on tracker tickets, which aren't about one customer. */
+    contactId: text("contact_id").references(() => contacts.id, { onDelete: "cascade" }),
     subject: text("subject"),
     channel: channelEnum("channel").notNull().default("chat"),
     status: conversationStatusEnum("status").notNull().default("open"),
@@ -231,8 +230,11 @@ export const conversations = pgTable(
      * ticketTypeId is null for plain conversations. The ticket number is `number`.
      */
     ticketTypeId: text("ticket_type_id").references(() => ticketTypes.id, { onDelete: "set null" }),
-    /** Copied from the type when the ticket is created; back-office tickets are never shown to the contact. */
-    ticketCategory: text("ticket_category", { enum: ["customer", "back_office"] }),
+    /**
+     * Copied from the type when the ticket is created. Back-office tickets are never shown to the
+     * contact; tracker tickets have no contact and link to many conversations (trackerLinks).
+     */
+    ticketCategory: text("ticket_category", { enum: ["customer", "back_office", "tracker"] }),
     ticketState: text("ticket_state", { enum: ["submitted", "in_progress", "waiting_on_customer", "resolved"] }),
     ticketTitle: text("ticket_title"),
     /** Values keyed by the ticket type's attribute ids. */
@@ -335,6 +337,16 @@ export type TicketAttributeDef = {
   customerCanEdit: boolean;
 };
 
+/** One ticket state's wording on a ticket type (defaults in services/conversations.ts). */
+export type TicketStateLabel = {
+  /** What the team sees. */
+  label: string;
+  /** What the customer sees in the messenger and in emails (customer tickets). */
+  customerLabel: string;
+  /** Email the customer when their ticket moves to this state (customer tickets). */
+  notify: boolean;
+};
+
 /** Ticket types configured in Settings → Ticket types. */
 export const ticketTypes = pgTable("ticket_types", {
   id: id(),
@@ -342,16 +354,37 @@ export const ticketTypes = pgTable("ticket_types", {
   /** An emoji. */
   icon: text("icon").notNull().default("🎫"),
   description: text("description"),
-  category: text("category", { enum: ["customer", "back_office"] }).notNull().default("customer"),
+  category: text("category", { enum: ["customer", "back_office", "tracker"] }).notNull().default("customer"),
   /** Customers can open this ticket type themselves from the messenger. */
   customerCanCreate: boolean("customer_can_create").notNull().default(false),
   attributes: jsonb("attributes").$type<TicketAttributeDef[]>().notNull().default([]),
+  /** Custom wording per state; missing states use the defaults. */
+  states: jsonb("states").$type<Partial<Record<"submitted" | "in_progress" | "waiting_on_customer" | "resolved", TicketStateLabel>>>(),
   /** Archived types can't be used for new tickets; existing tickets keep them. */
   archived: boolean("archived").notNull().default(false),
   position: integer("position").notNull().default(0),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+/**
+ * Tracker tickets ↔ the conversations and customer tickets they cover (one issue, many customers).
+ * A conversation can be linked to several trackers.
+ */
+export const trackerLinks = pgTable(
+  "tracker_links",
+  {
+    trackerId: text("tracker_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    createdByUserId: text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.trackerId, t.conversationId] }), index("tracker_links_conversation_idx").on(t.conversationId)],
+);
 
 export const messageAuthorEnum = pgEnum("message_author", ["contact", "agent", "system", "bot"]);
 

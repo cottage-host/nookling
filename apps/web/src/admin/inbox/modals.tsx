@@ -30,7 +30,7 @@ export function CreatePostModal({ open, onClose, d }: { open: boolean; onClose: 
       fromContact
         .slice(0, 3)
         .map((m) => m.body.trim())
-        .join("\n\n") + `\n\n— From conversation #${d.conversation.number} with ${d.contact.displayName}`,
+        .join("\n\n") + `\n\n— From conversation #${d.conversation.number}${d.contact ? ` with ${d.contact.displayName}` : ""}`,
     );
   }, [open, d]);
   useEffect(() => {
@@ -43,7 +43,7 @@ export function CreatePostModal({ open, onClose, d }: { open: boolean; onClose: 
         boardId,
         title: title.trim(),
         body,
-        authorContactId: d.contact.id,
+        authorContactId: d.contact?.id,
         sourceConversationId: d.conversation.id,
       }),
     onSuccess: async () => {
@@ -77,7 +77,7 @@ export function CreatePostModal({ open, onClose, d }: { open: boolean; onClose: 
       ) : (
         <div className="space-y-4">
           <p className="text-[13px] text-muted">
-            The post is created on behalf of {d.contact.displayName} and linked back to this conversation.
+            The post is created on behalf of {d.contact?.displayName ?? "the customer"} and linked back to this conversation.
           </p>
           <Field label="Board">
             <Select value={boardId} onChange={(e) => setBoardId(e.target.value)} disabled={boards.isLoading}>

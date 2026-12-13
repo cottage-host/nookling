@@ -1,11 +1,18 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Plus, Ticket, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Plus, RotateCcw, Ticket, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { List, ListRow, SettingsPage, SettingsSection, StatusPill } from "@/components/kit";
 import { Badge, Button, EmptyState, ErrorText, Field, IconButton, Input, Menu, MenuItem, Modal, PageLoader, Select, Textarea, Toggle, cx, toast } from "@/components/ui";
 import { TICKET_STATES, inboxKeys, useTicketTypes } from "./hooks";
-import type { TicketAttributeDef, TicketAttributeType, TicketCategory, TicketType } from "./types";
+import type { TicketAttributeDef, TicketAttributeType, TicketCategory, TicketState, TicketStateLabel, TicketType } from "./types";
+
+const CATEGORIES: { id: TicketCategory; label: string; hint: string }[] = [
+  { id: "customer", label: "Customer", hint: "Shared with the customer. They follow it in the messenger and by email." },
+  { id: "back_office", label: "Back-office", hint: "Internal work for another team, linked to a customer conversation." },
+  { id: "tracker", label: "Tracker", hint: "One issue affecting many customers, like a bug or an outage." },
+];
+const categoryLabel = (c: TicketCategory) => CATEGORIES.find((x) => x.id === c)?.label ?? "Customer";
 
 const FIELD_TYPES: { id: TicketAttributeType; label: string }[] = [
   { id: "text", label: "Text" },
@@ -15,7 +22,7 @@ const FIELD_TYPES: { id: TicketAttributeType; label: string }[] = [
   { id: "boolean", label: "Yes / no" },
   { id: "date", label: "Date" },
 ];
-const ICONS = ["🎫", "🐛", "💳", "📦", "🔧", "❓", "🔒", "🚚", "📈", "💡"];
+const ICONS = ["🎫", "🐛", "🐞", "🚨", "💳", "📦", "🔧", "❓", "🔒", "🚚", "📈", "💡"];
 
 /** Settings → Ticket types (Intercom-style ticket types with custom fields). */
 export function TicketTypesSettings() {
@@ -41,7 +48,7 @@ export function TicketTypesSettings() {
       <SettingsSection
         layout="stack"
         title="Types"
-        description="Tickets track requests that take longer than one reply. Customer tickets show up in the customer's messenger with their state; back-office tickets stay with your team."
+        description="Tickets track requests that take longer than one reply. Customer tickets show up in the customer's messenger with their state; back-office tickets stay with your team; trackers group many customers' reports of one issue."
       >
         {!types.data ? (
           <PageLoader />
@@ -55,7 +62,7 @@ export function TicketTypesSettings() {
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-medium">
                     {t.name}
-                    <Badge>{t.category === "customer" ? "Customer ticket" : "Back-office ticket"}</Badge>
+                    <Badge>{categoryLabel(t.category)}</Badge>
                     {t.customerCanCreate && <Badge>Customers can create</Badge>}
                     {t.archived && <StatusPill>Archived</StatusPill>}
                   </p>
@@ -97,7 +104,7 @@ export function TicketTypesSettings() {
         )}
       </SettingsSection>
 
-      <SettingsSection layout="stack" title="Ticket states" description="Every ticket moves through these states. Customers see the label on the right and get an email when it changes.">
+      <SettingsSection layout="stack" title="Ticket states" description="Every ticket moves through these states. Customers see the label on the right and get an email when it changes. Each ticket type can rename them.">
         <List inset={false}>
           {TICKET_STATES.map((s) => (
             <ListRow key={s.id}>
@@ -117,6 +124,18 @@ type DraftField = TicketAttributeDef & { key: string; optionsText: string };
 const toDraft = (a: TicketAttributeDef): DraftField => ({ ...a, key: a.id, optionsText: (a.options ?? []).join("\n") });
 let fieldSeq = 0;
 
+type StatesDraft = Record<TicketState, TicketStateLabel>;
+const DEFAULT_STATES = Object.fromEntries(TICKET_STATES.map((s) => [s.id, { label: "", customerLabel: "", notify: true }])) as StatesDraft;
+// Wording that matches the default is shown blank so the placeholder carries it, and a later change to the defaults still applies.
+const toStatesDraft = (states: TicketType["states"] | undefined): StatesDraft =>
+  Object.fromEntries(
+    TICKET_STATES.map((s) => {
+      const v = states?.[s.id];
+      return [s.id, { label: v && v.label !== s.label ? v.label : "", customerLabel: v && v.customerLabel !== s.customerLabel ? v.customerLabel : "", notify: v?.notify ?? true }];
+    }),
+  ) as StatesDraft;
+const isDefaultStates = (d: StatesDraft) => TICKET_STATES.every((s) => !d[s.id].label.trim() && !d[s.id].customerLabel.trim() && d[s.id].notify);
+
 function TicketTypeModal({ type, onClose }: { type: TicketType | null; onClose: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(type?.name ?? "");
@@ -125,6 +144,7 @@ function TicketTypeModal({ type, onClose }: { type: TicketType | null; onClose: 
   const [category, setCategory] = useState<TicketCategory>(type?.category ?? "customer");
   const [customerCanCreate, setCustomerCanCreate] = useState(type?.customerCanCreate ?? false);
   const [fields, setFields] = useState<DraftField[]>(() => (type?.attributes ?? []).map(toDraft));
+  const [states, setStates] = useState<StatesDraft>(() => toStatesDraft(type?.states));
   const locked = !!type?.ticketCount;
 
   const save = useMutation({
@@ -144,6 +164,10 @@ function TicketTypeModal({ type, onClose }: { type: TicketType | null; onClose: 
           visibleToCustomer: category === "customer" && f.visibleToCustomer,
           customerCanEdit: category === "customer" && f.customerCanEdit,
         })),
+        // null clears any custom wording so the type follows the defaults.
+        states: isDefaultStates(states)
+          ? null
+          : Object.fromEntries(TICKET_STATES.map((s) => [s.id, { label: states[s.id].label.trim(), customerLabel: states[s.id].customerLabel.trim(), notify: states[s.id].notify }])),
       };
       return type ? api.patch(`/inbox/ticket-types/${type.id}`, body) : api.post("/inbox/ticket-types", body);
     },
@@ -192,18 +216,18 @@ function TicketTypeModal({ type, onClose }: { type: TicketType | null; onClose: 
           <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
         </Field>
         <Field label="Category" hint={locked ? "This type has tickets, so its category can't change." : undefined}>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {(["customer", "back_office"] as const).map((c) => (
+          <div className="grid gap-2 sm:grid-cols-3">
+            {CATEGORIES.map((c) => (
               <button
-                key={c}
+                key={c.id}
                 type="button"
                 disabled={locked}
-                aria-pressed={category === c}
-                onClick={() => setCategory(c)}
-                className={cx("rounded-lg border px-3 py-2 text-left disabled:cursor-not-allowed", category === c ? "border-pine bg-pine-wash" : "border-line-2 hover:bg-paper", locked && category !== c && "opacity-50")}
+                aria-pressed={category === c.id}
+                onClick={() => setCategory(c.id)}
+                className={cx("rounded-lg border px-3 py-2 text-left disabled:cursor-not-allowed", category === c.id ? "border-pine bg-pine-wash" : "border-line-2 hover:bg-paper", locked && category !== c.id && "opacity-50")}
               >
-                <span className="block text-sm font-medium">{c === "customer" ? "Customer ticket" : "Back-office ticket"}</span>
-                <span className="block text-xs text-muted">{c === "customer" ? "The customer follows it in the messenger and by email." : "Internal work, linked to customer conversations. Never visible to customers."}</span>
+                <span className="block text-sm font-medium">{c.label}</span>
+                <span className="block text-xs text-muted">{c.hint}</span>
               </button>
             ))}
           </div>
@@ -247,6 +271,7 @@ function TicketTypeModal({ type, onClose }: { type: TicketType | null; onClose: 
             </ul>
           )}
         </div>
+        <StatesEditor states={states} onChange={setStates} customer={customer} />
         <ErrorText error={save.error} />
       </div>
     </Modal>
@@ -259,5 +284,52 @@ function Check({ label, checked, onChange, disabled }: { label: string; checked:
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="size-3.5 accent-[var(--color-pine)]" />
       {label}
     </label>
+  );
+}
+
+/** Per-type wording for each state; blank inputs keep the default shown as the placeholder. */
+function StatesEditor({ states, onChange, customer }: { states: StatesDraft; onChange: (s: StatesDraft) => void; customer: boolean }) {
+  const set = (id: TicketState, patch: Partial<TicketStateLabel>) => onChange({ ...states, [id]: { ...states[id], ...patch } });
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-[13px] font-medium text-ink-2">States</span>
+        {!isDefaultStates(states) && (
+          <Button size="sm" variant="ghost" onClick={() => onChange(DEFAULT_STATES)}>
+            <RotateCcw /> Reset to defaults
+          </Button>
+        )}
+      </div>
+      <ul className="divide-y divide-line rounded-lg border border-line">
+        {customer && (
+          <li aria-hidden className="hidden grid-cols-[1fr_1fr_auto] gap-2 px-3 pt-2 pb-1.5 text-xs text-muted sm:grid">
+            <span className="pl-4.5">Your team sees</span>
+            <span>Customer sees</span>
+            <span className="invisible">Email the customer</span>
+          </li>
+        )}
+        {TICKET_STATES.map((s) => (
+          <li key={s.id} className={cx("grid gap-2 px-3 py-2.5", customer && "sm:grid-cols-[1fr_1fr_auto] sm:items-center")}>
+            <label className="flex min-w-0 items-center gap-2">
+              <span className="size-2.5 shrink-0 rounded-full" style={{ background: s.color }} aria-hidden />
+              {customer && <span className="w-16 shrink-0 text-xs text-muted sm:hidden">Team</span>}
+              <Input aria-label={`${s.label}: label for your team`} placeholder={s.label} value={states[s.id].label} onChange={(e) => set(s.id, { label: e.target.value })} maxLength={40} className="h-8 min-w-0 flex-1 text-[13px]" />
+            </label>
+            {customer && (
+              <>
+                <label className="flex min-w-0 items-center gap-2 pl-4.5 sm:pl-0">
+                  <span className="w-16 shrink-0 text-xs text-muted sm:hidden">Customer</span>
+                  <Input aria-label={`${s.label}: label for the customer`} placeholder={s.customerLabel} value={states[s.id].customerLabel} onChange={(e) => set(s.id, { customerLabel: e.target.value })} maxLength={40} className="h-8 min-w-0 flex-1 text-[13px]" />
+                </label>
+                <span className="pl-4.5 text-[13px] text-ink-2 sm:pl-0">
+                  <Check label="Email the customer" checked={states[s.id].notify} onChange={(v) => set(s.id, { notify: v })} />
+                </span>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1.5 text-xs text-muted">{customer ? "Rename states for this type. Customers see their label in the messenger and in emails." : "Rename states for this type. Only your team sees them."}</p>
+    </div>
   );
 }

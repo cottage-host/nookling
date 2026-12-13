@@ -5,7 +5,7 @@ import { useFetch, useTick } from "../hooks";
 import { ago, plainText, replyTimeShort } from "../format";
 import type { HelpArticleRef, HelpCollection, NewsEntry } from "../types";
 import { Avatar, AvatarStack, Icon } from "../ui";
-import { CreateTicketCard } from "./Tickets";
+import { CreateTicketCard, RecentTicketsCard } from "./Tickets";
 import { StatusCard, ongoing, useStatusSummary } from "./Status";
 import { FeedbackCard } from "./Feedback";
 
@@ -85,6 +85,8 @@ export function Home() {
             </span>
           </button>
         )}
+
+        <RecentTicketsCard />
 
         <button type="button" class="card card-link send-card" onClick={() => s.push({ name: "conversation" })}>
           <span class="send-card-text">

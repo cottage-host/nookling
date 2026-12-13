@@ -61,7 +61,7 @@ searchRoutes.get("/", async (c) => {
         contact: { id: CT.id, name: CT.name, email: CT.email, avatarUrl: CT.avatarUrl },
       })
       .from(C)
-      .innerJoin(CT, eq(CT.id, C.contactId))
+      .leftJoin(CT, eq(CT.id, C.contactId))
       .where(or(...convConds))
       .orderBy(...(num ? [sql`case when ${C.number} = ${Number(num[1])} then 0 else 1 end`] : []), desc(C.lastMessageAt))
       .limit(LIMIT),
@@ -103,7 +103,7 @@ searchRoutes.get("/", async (c) => {
       channel: r.channel,
       lastMessageAt: r.lastMessageAt,
       snippet: r.match ? snippet(r.match, q) : r.preview,
-      contact: { ...r.contact, displayName: contactDisplayName(r.contact) },
+      contact: r.contact?.id ? { ...r.contact, displayName: contactDisplayName(r.contact) } : null,
     })),
     contacts: contactRows.map((r) => ({ ...r, displayName: contactDisplayName(r) })),
     articles: articleRows,

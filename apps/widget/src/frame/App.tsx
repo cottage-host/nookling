@@ -15,7 +15,7 @@ import { Messages } from "./views/Messages";
 import { ConversationView } from "./views/Conversation";
 import { Help, CollectionView, ArticleView } from "./views/Help";
 import { News, EntryView } from "./views/News";
-import { TicketNew, Tickets } from "./views/Tickets";
+import { TicketDetail, TicketNew, Tickets } from "./views/Tickets";
 import { wordmarkSvg } from "../shared/wordmark";
 
 const KNOWN_KEYS = new Set([
@@ -59,6 +59,7 @@ export function App() {
   const [open, setOpen] = useState(!embedded);
   const [mobile, setMobile] = useState(!embedded && window.innerWidth < 450);
   const [typing, setTyping] = useState<Record<string, TypingInfo | undefined>>({});
+  const [madeTicket, setMadeTicket] = useState(false);
 
   const listeners = useRef(new Set<(e: RealtimeEvent) => void>());
   const rt = useRef<Realtime | null>(null);
@@ -204,6 +205,7 @@ export function App() {
         if (initial || res.token !== prevToken) connect(res.token);
         if (contactChanged) {
           setConversations(null);
+          setMadeTicket(false);
           setNav({ tab: "home", stack: [ROOT.home] });
         }
         refreshConversations();
@@ -315,6 +317,12 @@ export function App() {
     if (boot) toLoader({ type: "unread", count: unread });
   }, [unread, boot]);
 
+  /* ───── tickets tab ───── */
+  // Only once the contact has a ticket: counted at boot, created here, or opened by the team since.
+  const ticketsTab = Boolean(
+    boot?.tickets?.enabled && (boot.tickets.count > 0 || madeTicket || conversations?.some((c) => c.ticket)),
+  );
+
   /* ───── store ───── */
   const store = useMemo<Store | null>(() => {
     if (!boot) return null;
@@ -335,10 +343,13 @@ export function App() {
       tab: nav.tab,
       route,
       canGoBack: nav.stack.length > 1,
+      previous: nav.stack.length > 1 ? nav.stack[nav.stack.length - 2] : null,
       push: (r) => setNav((n) => ({ ...n, stack: [...n.stack, r] })),
       replace: (r) => setNav((n) => ({ ...n, stack: [...n.stack.slice(0, -1), r] })),
       back: () => setNav((n) => (n.stack.length > 1 ? { ...n, stack: n.stack.slice(0, -1) } : n)),
       setTab: (t) => setNav({ tab: t, stack: [ROOT[t]] }),
+      ticketsTab,
+      ticketCreated: () => setMadeTicket(true),
       open,
       mobile,
       dark,
@@ -354,7 +365,7 @@ export function App() {
       realtime: () => rt.current,
       sound,
     };
-  }, [boot, conversations, refreshConversations, markRead, nav, route, open, mobile, typing, connect, sound, expandable, expanded, toggleExpanded, dark]);
+  }, [boot, conversations, refreshConversations, markRead, nav, route, open, mobile, typing, connect, sound, expandable, expanded, toggleExpanded, dark, ticketsTab]);
 
   if (!boot || !store) {
     return (
@@ -385,7 +396,7 @@ export function App() {
   const tabs: { id: Tab; label: string; icon: (p: { filled?: boolean }) => JSX.Element }[] = [
     { id: "home", label: "Home", icon: Icon.home },
     { id: "messages", label: "Messages", icon: Icon.messages },
-    ...(boot.tickets?.enabled ? [{ id: "tickets" as Tab, label: "Tickets", icon: Icon.ticket }] : []),
+    ...(ticketsTab ? [{ id: "tickets" as Tab, label: "Tickets", icon: Icon.ticket }] : []),
     ...(boot.settings.showHelp ? [{ id: "help" as Tab, label: "Help", icon: Icon.help }] : []),
     ...(boot.settings.showNews ? [{ id: "news" as Tab, label: "News", icon: Icon.news }] : []),
   ];
@@ -451,6 +462,8 @@ function RouteView({ route }: { route: Route }) {
       return <Tickets />;
     case "ticket-new":
       return <TicketNew typeId={route.typeId} />;
+    case "ticket":
+      return <TicketDetail id={route.id} />;
     case "conversation":
       return <ConversationView id={route.id} prefill={route.prefill} />;
     case "help":

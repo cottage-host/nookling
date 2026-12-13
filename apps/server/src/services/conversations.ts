@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../db/index.js";
+import type { TicketStateLabel } from "../db/schema.js";
 import { publish } from "../lib/realtime.js";
 import { excerpt } from "../lib/markdown.js";
 import { publicUser } from "../lib/auth.js";
@@ -14,6 +15,7 @@ import { emitConversationChanges, emitConversationCreated, emitTicketStateChange
  */
 
 export type Conversation = typeof schema.conversations.$inferSelect;
+type TicketTypeRow = typeof schema.ticketTypes.$inferSelect;
 export type Message = typeof schema.messages.$inferSelect;
 export type Attachment = Message["attachments"][number];
 
@@ -35,15 +37,40 @@ export type MessageDTO = {
 
 export const TICKET_STATES = ["submitted", "in_progress", "waiting_on_customer", "resolved"] as const;
 export type TicketState = (typeof TICKET_STATES)[number];
-/** Labels for the team and for the customer (Intercom shows customers friendlier wording). */
-export const TICKET_STATE_LABELS: Record<TicketState, { label: string; customerLabel: string }> = {
-  submitted: { label: "Submitted", customerLabel: "Submitted" },
-  in_progress: { label: "In progress", customerLabel: "In progress" },
-  waiting_on_customer: { label: "Waiting on customer", customerLabel: "Waiting on you" },
-  resolved: { label: "Resolved", customerLabel: "Resolved" },
+/**
+ * Default wording for the team and for the customer (Intercom shows customers friendlier wording).
+ * Each ticket type can rename them and choose which ones email the customer (ticketTypes.states).
+ */
+export const TICKET_STATE_LABELS: Record<TicketState, TicketStateLabel> = {
+  submitted: { label: "Submitted", customerLabel: "Submitted", notify: true },
+  in_progress: { label: "In progress", customerLabel: "In progress", notify: true },
+  waiting_on_customer: { label: "Waiting on customer", customerLabel: "Waiting on you", notify: true },
+  resolved: { label: "Resolved", customerLabel: "Resolved", notify: true },
 };
 
-export const isBackOffice = (conv: Pick<Conversation, "ticketCategory">) => conv.ticketCategory === "back_office";
+/** A state's wording on a ticket type, falling back to the defaults. */
+export function stateLabel(type: Pick<TicketTypeRow, "states"> | null | undefined, state: TicketState): TicketStateLabel {
+  const custom = type?.states?.[state];
+  const d = TICKET_STATE_LABELS[state];
+  return { label: custom?.label?.trim() || d.label, customerLabel: custom?.customerLabel?.trim() || d.customerLabel, notify: custom?.notify ?? d.notify };
+}
+
+async function typeOf(conv: Pick<Conversation, "ticketTypeId">) {
+  return conv.ticketTypeId ? db.query.ticketTypes.findFirst({ where: eq(schema.ticketTypes.id, conv.ticketTypeId) }) : undefined;
+}
+
+/** The event (and its text) for a ticket moving between states, worded for the ticket's type. */
+function stateEvent(type: TicketTypeRow | undefined, from: TicketState | null, to: TicketState) {
+  const l = stateLabel(type, to);
+  return {
+    body: `Ticket moved to ${l.customerLabel}`,
+    event: { kind: "ticket_state", from, to, label: l.label, customerLabel: l.customerLabel, fromLabel: from ? stateLabel(type, from).label : null },
+  };
+}
+
+/** Back-office and tracker tickets are internal: everything in them is a note, and no customer ever sees them. */
+export const isInternalTicket = (conv: Pick<Conversation, "ticketCategory">) => conv.ticketCategory === "back_office" || conv.ticketCategory === "tracker";
+export const isTracker = (conv: Pick<Conversation, "ticketCategory">) => conv.ticketCategory === "tracker";
 export const isCustomerTicket = (conv: Pick<Conversation, "ticketTypeId" | "ticketCategory">) => Boolean(conv.ticketTypeId) && conv.ticketCategory === "customer";
 
 /** What the contact is told about a conversation in realtime events (never back-office fields). */
@@ -106,7 +133,8 @@ export async function messageDTOs(msgs: Message[]) {
 }
 
 export async function createConversation(input: {
-  contactId: string;
+  /** Null only for tracker tickets. */
+  contactId: string | null;
   channel: Conversation["channel"];
   subject?: string | null;
   emailThreadId?: string | null;
@@ -165,12 +193,12 @@ export async function addMessage(input: {
 }) {
   let conv = await db.query.conversations.findFirst({ where: eq(schema.conversations.id, input.conversationId) });
   if (!conv) throw new Error("Conversation not found");
-  // Back-office tickets are internal: everything in them stays a note, so it never reaches the contact.
-  const isNote = isBackOffice(conv) ? true : (input.isNote ?? false);
-  // A teammate writing back to the customer reopens the conversation first, so the timeline
-  // reads "reopened" then the reply. A resolved ticket goes back to In progress (which reopens it).
+  // Back-office and tracker tickets are internal: everything in them stays a note, so it never reaches a contact.
+  const isNote = isInternalTicket(conv) ? true : (input.isNote ?? false);
+  // A teammate writing back to the customer reopens the conversation first, so the timeline reads
+  // "reopened" then the reply. A ticket's state is separate and stays as it is, as in Intercom.
   if (input.authorType === "agent" && !isNote && !input.silent && !input.keepClosed && conv.status === "closed" && !conv.spam) {
-    conv = await updateConversation(conv.id, conv.ticketState === "resolved" ? { ticketState: "in_progress" } : { status: "open" }, { userId: input.authorUserId });
+    conv = await updateConversation(conv.id, { status: "open" }, { userId: input.authorUserId });
   }
   const now = new Date();
   const quickReplies = !isNote && input.authorType === "agent" && input.quickReplies?.length ? input.quickReplies.slice(0, 4) : null;
@@ -204,8 +232,9 @@ export async function addMessage(input: {
       }
       if (!conv.waitingSince) patch.waitingSince = now;
       patch.contactLastReadAt = now;
-      // The customer answered: their ticket is back with the team.
-      if (conv.ticketState === "waiting_on_customer" || conv.ticketState === "resolved") patch.ticketState = "in_progress";
+      // The customer answered: a ticket waiting on them is back with the team. A resolved ticket
+      // stays resolved (the conversation reopens); a teammate decides whether to pick it up again.
+      if (conv.ticketState === "waiting_on_customer") patch.ticketState = "in_progress";
     } else if (msg.authorType === "agent" || msg.authorType === "bot") {
       patch.waitingSince = null;
       if (msg.authorType === "agent" && !conv.firstResponseAt) patch.firstResponseAt = now;
@@ -222,20 +251,14 @@ export async function addMessage(input: {
   // The conversation topic can be joined by the contact, so notes stay on the team topic.
   if (!msg.isNote) {
     publish(`conversation:${conv.id}`, { type: "message.created", conversationId: conv.id, message: dto });
-    publish(`contact:${conv.contactId}`, { type: "message.created", conversationId: conv.id, message: dto });
+    if (conv.contactId) publish(`contact:${conv.contactId}`, { type: "message.created", conversationId: conv.id, message: dto });
   }
   if (patch.ticketState && patch.ticketState !== conv.ticketState) {
     emitTicketStateChanged(conv.id, conv.ticketState);
-    await addMessage({
-      conversationId: conv.id,
-      authorType: "system",
-      body: `Ticket moved to ${TICKET_STATE_LABELS[patch.ticketState].customerLabel}`,
-      event: { kind: "ticket_state", from: conv.ticketState, to: patch.ticketState },
-      silent: true,
-      isNote: !isCustomerTicket(updated),
-    });
+    const ev = stateEvent(await typeOf(conv), conv.ticketState, patch.ticketState);
+    await addMessage({ conversationId: conv.id, authorType: "system", body: ev.body, event: ev.event, silent: true, isNote: !isCustomerTicket(updated) });
     publish("team", { type: "conversation.updated", conversation: updated });
-    if (!isBackOffice(updated)) publish(`contact:${updated.contactId}`, { type: "conversation.updated", conversation: contactConversationPatch(updated) });
+    if (!isInternalTicket(updated) && updated.contactId) publish(`contact:${updated.contactId}`, { type: "conversation.updated", conversation: contactConversationPatch(updated) });
   }
 
   for (const hook of messageHooks) {
@@ -273,14 +296,13 @@ export async function updateConversation(
   /** Events the contact sees too (ticket state changes on customer tickets). */
   const publicEvents = new Set<Record<string, unknown>>();
 
+  // The ticket's state is separate from whether its conversation is open or closed, as in Intercom:
+  // resolving doesn't close it, and closing doesn't resolve it.
   if (conv.ticketTypeId && change.ticketState && change.ticketState !== conv.ticketState) {
     patch.ticketState = change.ticketState;
-    const ev = { kind: "ticket_state", from: conv.ticketState, to: change.ticketState };
-    events.push(ev);
-    if (isCustomerTicket(conv)) publicEvents.add(ev);
-    // Resolving a ticket closes the conversation; moving it back reopens it.
-    if (change.ticketState === "resolved" && conv.status !== "closed" && !change.status) change = { ...change, status: "closed" };
-    if (change.ticketState !== "resolved" && conv.status === "closed" && !change.status) change = { ...change, status: "open" };
+    const ev = stateEvent(await typeOf(conv), conv.ticketState, change.ticketState);
+    events.push(ev.event);
+    if (isCustomerTicket(conv)) publicEvents.add(ev.event);
   }
   if (conv.ticketTypeId && change.ticketTitle !== undefined && change.ticketTitle !== conv.ticketTitle) patch.ticketTitle = change.ticketTitle;
   if (conv.ticketTypeId && change.ticketAttributes !== undefined) patch.ticketAttributes = change.ticketAttributes;
@@ -338,11 +360,11 @@ export async function updateConversation(
 
   const [updated] = await db.update(schema.conversations).set(patch).where(eq(schema.conversations.id, id)).returning();
   for (const event of events) {
-    const body = event.kind === "ticket_state" ? `Ticket moved to ${TICKET_STATE_LABELS[event.to as TicketState].customerLabel}` : "";
+    const body = event.kind === "ticket_state" ? `Ticket moved to ${String(event.customerLabel)}` : "";
     await addMessage({ conversationId: id, authorType: "system", authorUserId: actor.userId ?? null, body, event, silent: true, isNote: !publicEvents.has(event) });
   }
   publish("team", { type: "conversation.updated", conversation: updated });
-  if (!isBackOffice(updated)) publish(`contact:${updated.contactId}`, { type: "conversation.updated", conversation: contactConversationPatch(updated) });
+  if (!isInternalTicket(updated) && updated.contactId) publish(`contact:${updated.contactId}`, { type: "conversation.updated", conversation: contactConversationPatch(updated) });
   // Round-robin picks show up to hooks as an assignment (so the assignee gets notified).
   emitConversationChanges(conv, updated, patch);
   const hookChange = change.assigneeId === undefined && patch.assigneeId ? { ...change, assigneeId: patch.assigneeId } : change;

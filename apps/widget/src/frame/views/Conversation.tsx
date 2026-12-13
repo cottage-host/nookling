@@ -7,7 +7,7 @@ import { ago, fileSize, markdown, replyTimeText } from "../format";
 import type { Attachment, ConversationDetail, Message, RealtimeEvent, TicketInfo, TicketState } from "../types";
 import { Avatar, AvatarStack, Icon, Spinner } from "../ui";
 import { Composer } from "./Composer";
-import { StateChip } from "./Tickets";
+import { TicketPill } from "./Tickets";
 import { StatusNotice } from "./Status";
 import { GIF_MESSAGE } from "./GifPicker";
 
@@ -217,22 +217,11 @@ export function ConversationView(props: { id?: string; prefill?: string }) {
             <Icon.back />
           </button>
           <div class="conv-head-who">
-            {ticket ? (
-              <span class="ticket-head-icon" aria-hidden="true">{ticket.type?.icon ?? "🎫"}</span>
-            ) : assignee ? <Avatar name={assignee.name} url={assignee.avatarUrl} size={36} /> : <AvatarStack team={team} size={36} />}
-            {ticket ? (
-              <span class="conv-head-text">
-                <span class="conv-head-name">{ticket.title}</span>
-                <span class="conv-head-sub">
-                  Ticket #{ticket.number} · {ticket.stateLabel}
-                </span>
-              </span>
-            ) : (
-              <span class="conv-head-text">
-                <span class="conv-head-name">{assignee?.name ?? settings.workspace.name}</span>
-                <span class="conv-head-sub">{assignee ? "The team can also help" : replyTimeText(settings.replyTime, settings.replyTimeCustom)}</span>
-              </span>
-            )}
+            {assignee ? <Avatar name={assignee.name} url={assignee.avatarUrl} size={36} /> : <AvatarStack team={team} size={36} />}
+            <span class="conv-head-text">
+              <span class="conv-head-name">{assignee?.name ?? settings.workspace.name}</span>
+              <span class="conv-head-sub">{assignee ? "The team can also help" : replyTimeText(settings.replyTime, settings.replyTimeCustom)}</span>
+            </span>
           </div>
           <button type="button" class="icon-btn" onClick={s.close} aria-label="Close messenger">
             <Icon.close />
@@ -240,6 +229,17 @@ export function ConversationView(props: { id?: string; prefill?: string }) {
         </div>
       </header>
 
+      {ticket && id && (
+        <TicketPill
+          ticket={ticket}
+          onOpen={() => {
+            // Came here from the ticket's details: step back rather than stacking them again.
+            const prev = s.previous;
+            if (prev?.name === "ticket" && prev.id === id) s.back();
+            else s.push({ name: "ticket", id });
+          }}
+        />
+      )}
       {!id && !ticket && messages.length === 0 && <StatusNotice />}
 
       <div
@@ -251,11 +251,7 @@ export function ConversationView(props: { id?: string; prefill?: string }) {
         }}
         aria-live="polite"
       >
-        {ticket ? (
-          <TicketCard ticket={ticket} messages={messages} />
-        ) : (
-          messages.length === 0 && !loading && <p class="thread-intro">Ask us anything, or share your feedback.</p>
-        )}
+        {!ticket && messages.length === 0 && !loading && <p class="thread-intro">Ask us anything, or share your feedback.</p>}
 
         {loading && (
           <div class="center-pad">
@@ -638,6 +634,7 @@ function RatingCard({ conv, onRated }: { conv: ConversationDetail; onRated: (rat
   );
 }
 
+/** Default customer-facing names, for state events from before ticket types could rename states. */
 const CUSTOMER_STATE_LABELS: Record<TicketState, string> = {
   submitted: "Submitted",
   in_progress: "In progress",
@@ -648,55 +645,9 @@ const CUSTOMER_STATE_LABELS: Record<TicketState, string> = {
 function eventText(m: Message) {
   const kind = m.event?.kind;
   if (kind === "ticket_created") return "Ticket submitted";
-  if (kind === "ticket_state") return `Ticket moved to ${CUSTOMER_STATE_LABELS[String(m.event?.to) as TicketState] ?? "a new state"}`;
+  if (kind === "ticket_state") {
+    const label = typeof m.event?.customerLabel === "string" && m.event.customerLabel ? m.event.customerLabel : CUSTOMER_STATE_LABELS[String(m.event?.to) as TicketState];
+    return `Ticket moved to ${label ?? "a new state"}`;
+  }
   return "Conversation closed";
-}
-
-const STEPS: { id: TicketState; label: string }[] = [
-  { id: "submitted", label: "Submitted" },
-  { id: "in_progress", label: "In progress" },
-  { id: "resolved", label: "Resolved" },
-];
-
-/** Ticket summary at the top of the thread: title, state timeline and the fields the customer may see. */
-function TicketCard({ ticket, messages }: { ticket: TicketInfo; messages: Message[] }) {
-  const reachedAt = new Map<string, string>();
-  reachedAt.set("submitted", ticket.createdAt);
-  for (const m of messages) if (m.event?.kind === "ticket_state" && typeof m.event.to === "string") reachedAt.set(m.event.to, m.createdAt);
-  const steps = ticket.state === "waiting_on_customer" ? [STEPS[0], STEPS[1], { id: "waiting_on_customer" as TicketState, label: ticket.stateLabel }, STEPS[2]] : STEPS;
-  const current = steps.findIndex((x) => x.id === ticket.state);
-  return (
-    <section class="ticket-card" aria-label="Ticket details">
-      <div class="ticket-card-head">
-        <span class="ticket-card-type">
-          {ticket.type?.icon ?? "🎫"} {ticket.type?.name ?? "Ticket"} · #{ticket.number}
-        </span>
-        <StateChip ticket={ticket} />
-      </div>
-      <h2 class="ticket-card-title">{ticket.title}</h2>
-      <ol class="timeline" aria-label="Progress">
-        {steps.map((st, i) => {
-          const done = i <= current;
-          const when = done ? reachedAt.get(st.id) : undefined;
-          return (
-            <li key={st.id} class={`step${done ? " done" : ""}${i === current ? " current" : ""}`} aria-current={i === current ? "step" : undefined}>
-              <span class="step-dot">{done && <Icon.check size={10} />}</span>
-              <span class="step-label">{st.label}</span>
-              {when && <span class="step-when">{ago(when)}</span>}
-            </li>
-          );
-        })}
-      </ol>
-      {ticket.attributes.length > 0 && (
-        <dl class="ticket-attrs">
-          {ticket.attributes.map((a) => (
-            <div key={a.id} class="ticket-attr">
-              <dt>{a.name}</dt>
-              <dd>{a.type === "boolean" ? (a.value ? "Yes" : "No") : String(a.value)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </section>
-  );
 }

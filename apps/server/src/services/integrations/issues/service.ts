@@ -112,7 +112,7 @@ export async function issueDraft(t: LinkTarget) {
   const conv = await db.query.conversations.findFirst({ where: eq(schema.conversations.id, t.conversationId!) });
   if (!conv) throw new IntegrationError("Conversation not found", 404);
   const [contact, first] = await Promise.all([
-    db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) }),
+    conv.contactId ? db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) }) : undefined,
     db.query.messages.findFirst({
       where: and(eq(schema.messages.conversationId, conv.id), ne(schema.messages.authorType, "system"), eq(schema.messages.isNote, false)),
       orderBy: asc(schema.messages.createdAt),

@@ -11,24 +11,35 @@ import type { ConversationDetail, ConversationItem, TicketAttributeDef, TicketIn
 
 /* ───────────── Small pieces ───────────── */
 
-export function TicketStateBadge({ state, className }: { state: TicketState; className?: string }) {
+export function TicketStateBadge({ state, label, className }: { state: TicketState; label?: string; className?: string }) {
   const s = ticketStateInfo(state);
   return (
     <span className={cx("inline-flex shrink-0 items-center gap-1 rounded px-1.5 text-[11px] leading-[18px] font-medium whitespace-nowrap", className)} style={{ background: `${s.color}17`, color: s.color }}>
       <span className="size-1.5 rounded-full" style={{ background: s.color }} />
-      {s.label}
+      {label || s.label}
     </span>
   );
 }
 
-/** List-row meta for a ticket: its state, and whether it's back-office. (The type icon sits with the title.) */
+/** List-row meta for a ticket: its state, and whether it's back-office or a tracker. (The type icon sits with the title.) */
 export function TicketBadge({ ticket }: { ticket: TicketInfo }) {
+  const kind = ticket.category === "back_office" ? "Back-office" : ticket.category === "tracker" ? "Tracker" : null;
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
-      <TicketStateBadge state={ticket.state} />
-      {ticket.category === "back_office" && <span className="rounded bg-ink/[0.06] px-1.5 text-[11px] leading-[18px] font-medium whitespace-nowrap text-muted">Back-office</span>}
+      <TicketStateBadge state={ticket.state} label={ticket.stateLabel} />
+      {kind && <span className="rounded bg-ink/[0.06] px-1.5 text-[11px] leading-[18px] font-medium whitespace-nowrap text-muted">{kind}</span>}
     </span>
   );
+}
+
+/** A ticket type's wording for each state, falling back to the defaults. */
+export function stateOptions(type: TicketType | null | undefined) {
+  return TICKET_STATES.map((s) => ({
+    ...s,
+    label: type?.states?.[s.id]?.label || s.label,
+    customerLabel: type?.states?.[s.id]?.customerLabel || s.customerLabel,
+    notify: type?.states?.[s.id]?.notify ?? true,
+  }));
 }
 
 export function useTicketPatch(conversationId: string) {
@@ -43,47 +54,102 @@ export function useTicketPatch(conversationId: string) {
 export function TicketStatePicker({ d, compact }: { d: ConversationDetail; compact?: boolean }) {
   const t = d.conversation.ticket!;
   const patch = useTicketPatch(d.conversation.id);
-  const cur = ticketStateInfo(t.state);
+  const options = stateOptions(d.ticketType);
+  const cur = options.find((s) => s.id === t.state) ?? options[0];
   const customer = t.category === "customer";
+  const tracker = t.category === "tracker";
+  const [follow, setFollow] = useState<TicketState | null>(null);
   return (
-    <Menu
-      align={compact ? "left" : "right"}
-      trigger={(toggle) => (
-        <button
-          onClick={toggle}
-          aria-label={`Ticket state: ${cur.label}`}
-          className={cx("inline-flex items-center rounded-full border font-medium whitespace-nowrap", compact ? "h-6 gap-1 px-2 text-xs" : "h-8 gap-1.5 px-3 text-[13px]")}
-          style={{ borderColor: `${cur.color}55`, color: cur.color, background: `${cur.color}0d` }}
-        >
-          <span className="size-2 rounded-full" style={{ background: cur.color }} />
-          {cur.label}
-          <ChevronDown className="size-3.5 opacity-70" />
-        </button>
+    <>
+      <Menu
+        align={compact ? "left" : "right"}
+        trigger={(toggle) => (
+          <button
+            onClick={toggle}
+            aria-label={`Ticket state: ${cur.label}`}
+            className={cx("inline-flex items-center rounded-full border font-medium whitespace-nowrap", compact ? "h-6 gap-1 px-2 text-xs" : "h-8 gap-1.5 px-3 text-[13px]")}
+            style={{ borderColor: `${cur.color}55`, color: cur.color, background: `${cur.color}0d` }}
+          >
+            <span className="size-2 rounded-full" style={{ background: cur.color }} />
+            {cur.label}
+            <ChevronDown className="size-3.5 opacity-70" />
+          </button>
+        )}
+      >
+        {(close) => (
+          <div className="w-64">
+            {options.map((s) => (
+              <MenuItem
+                key={s.id}
+                active={s.id === t.state}
+                onClick={() => {
+                  close();
+                  if (s.id === t.state) return;
+                  patch.mutate(
+                    { state: s.id },
+                    {
+                      onSuccess: () => {
+                        toast.ok(`${tracker ? "Tracker" : "Ticket"} moved to ${s.label}`);
+                        if (tracker && d.trackerLinks.some((l) => l.ticket?.category === "customer" && l.ticket.state !== s.id)) setFollow(s.id);
+                      },
+                    },
+                  );
+                }}
+              >
+                <span className="size-2 rounded-full" style={{ background: s.color }} />
+                <span className="flex-1">
+                  {s.label}
+                  {customer && s.customerLabel !== s.label && <span className="block text-xs text-muted">Customer sees “{s.customerLabel}”</span>}
+                </span>
+                {s.id === t.state && <Check className="size-3.5 text-pine" />}
+              </MenuItem>
+            ))}
+            {customer && <MenuNote>The customer sees state changes in the messenger, and gets an email for states set to notify them.</MenuNote>}
+            {tracker && <MenuNote>Linked conversations get a note when the tracker moves.</MenuNote>}
+          </div>
+        )}
+      </Menu>
+      {follow && (
+        <FollowStateModal
+          trackerId={d.conversation.id}
+          state={follow}
+          label={options.find((o) => o.id === follow)!.label}
+          count={d.trackerLinks.filter((l) => l.ticket?.category === "customer" && l.ticket.state !== follow).length}
+          onClose={() => setFollow(null)}
+        />
       )}
+    </>
+  );
+}
+
+/** After a tracker moves: offer to move its linked customer tickets too. */
+function FollowStateModal({ trackerId, state, label, count, onClose }: { trackerId: string; state: TicketState; label: string; count: number; onClose: () => void }) {
+  const invalidate = useInvalidateInbox();
+  const move = useMutation({
+    mutationFn: () => api.post<{ moved: number }>(`/inbox/trackers/${trackerId}/linked/state`, { state }),
+    onSuccess: (r) => {
+      invalidate(trackerId);
+      toast.ok(`Moved ${r.moved} linked ${r.moved === 1 ? "ticket" : "tickets"}`);
+      onClose();
+    },
+  });
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Move linked tickets too?"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Not now</Button>
+          <Button variant="primary" loading={move.isPending} onClick={() => move.mutate()}>Move {count} {count === 1 ? "ticket" : "tickets"}</Button>
+        </>
+      }
     >
-      {(close) => (
-        <div className="w-64">
-          {TICKET_STATES.map((s) => (
-            <MenuItem
-              key={s.id}
-              active={s.id === t.state}
-              onClick={() => {
-                close();
-                if (s.id !== t.state) patch.mutate({ state: s.id }, { onSuccess: () => toast.ok(`Ticket moved to ${s.label}`) });
-              }}
-            >
-              <span className="size-2 rounded-full" style={{ background: s.color }} />
-              <span className="flex-1">
-                {s.label}
-                {customer && s.customerLabel !== s.label && <span className="block text-xs text-muted">Customer sees “{s.customerLabel}”</span>}
-              </span>
-              {s.id === t.state && <Check className="size-3.5 text-pine" />}
-            </MenuItem>
-          ))}
-          {customer && <MenuNote>The customer is told about state changes in the messenger and by email.</MenuNote>}
-        </div>
-      )}
-    </Menu>
+      <p className="text-sm text-ink-2">
+        {count} customer {count === 1 ? "ticket is" : "tickets are"} linked to this tracker. Move {count === 1 ? "it" : "them"} to “{label}” as well? Each customer is told in the usual way.
+      </p>
+      <ErrorText error={move.error} />
+    </Modal>
   );
 }
 
@@ -144,7 +210,7 @@ export function TicketPanel({ d }: { d: ConversationDetail }) {
   if (!t) return null;
   const save = (attributes: Record<string, unknown>) => patch.mutateAsync({ attributes });
   return (
-    <DetailSection id="inbox:ticket" title={t.category === "back_office" ? "Back-office ticket" : "Ticket"} icon={<TicketIcon />}>
+    <DetailSection id="inbox:ticket" title={t.category === "back_office" ? "Back-office ticket" : t.category === "tracker" ? "Tracker ticket" : "Ticket"} icon={<TicketIcon />}>
       <dl>
         <DetailRow label="Type">{type ? `${type.icon} ${type.name}` : "Deleted type"}</DetailRow>
       </dl>
@@ -154,6 +220,7 @@ export function TicketPanel({ d }: { d: ConversationDetail }) {
         <AttributeRow key={a.id} def={a} value={t.attributes[a.id]} customerTicket={t.category === "customer"} onSave={(v) => save({ [a.id]: v })} />
       ))}
       {t.category === "back_office" && <p className="text-xs text-muted">Internal only. The customer never sees this ticket.</p>}
+      {t.category === "tracker" && <p className="text-xs text-muted">Internal only. Link customer conversations to keep them in step.</p>}
       </div>
     </DetailSection>
   );
@@ -222,7 +289,7 @@ export function LinkedPanel({ d }: { d: ConversationDetail }) {
             {o.ticket?.type?.icon} {o.ticket?.title ?? o.subject ?? o.preview ?? `Conversation #${o.number}`}
           </span>
           <span className="flex items-center gap-1.5 text-xs text-muted">
-            {label} #{o.number} {o.ticket && <TicketStateBadge state={o.ticket.state} />}
+            {label} #{o.number} {o.ticket && <TicketStateBadge state={o.ticket.state} label={o.ticket.stateLabel} />}
           </span>
         </span>
       </Link>
@@ -323,7 +390,7 @@ export function ConvertToTicketModal({ open, onClose, d }: { open: boolean; onCl
     >
       <div className="space-y-4">
         <p className="text-[13px] text-muted">
-          The conversation becomes a ticket {d.contact.displayName} can follow in the messenger. Replies, notes and assignment stay as they are.
+          The conversation becomes a ticket {d.contact?.displayName ?? "the customer"} can follow in the messenger. Replies, notes and assignment stay as they are.
         </p>
         <Field label="Ticket type">
           <TypePicker types={usable} value={typeId} onChange={(id) => { setTypeId(id); setValues({}); }} />

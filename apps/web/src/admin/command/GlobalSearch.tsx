@@ -22,6 +22,7 @@ import {
   User,
   UserCircle2,
   Users,
+  Bug,
 } from "lucide-react";
 import { api, qs } from "@/lib/api";
 import { Avatar } from "@/components/ui";
@@ -38,7 +39,7 @@ type SearchResults = {
     spam: boolean;
     channel: string;
     snippet: string | null;
-    contact: { id: string; displayName: string; email: string | null; avatarUrl: string | null };
+    contact: { id: string; displayName: string; email: string | null; avatarUrl: string | null } | null;
   }[];
   contacts: { id: string; displayName: string; email: string | null; avatarUrl: string | null; kind: string }[];
   articles: { id: string; slug: string; title: string; description: string | null; status: string }[];
@@ -136,9 +137,9 @@ export function GlobalSearch() {
             items.push({
               id: `c-${c.id}`,
               group: "Conversations",
-              label: `${c.contact.displayName}${c.title ? ` · ${c.title}` : ""}`,
+              label: c.contact ? `${c.contact.displayName}${c.title ? ` · ${c.title}` : ""}` : `Tracker · ${c.title ?? `#${c.number}`}`,
               detail: c.snippet ?? undefined,
-              icon: <Avatar name={c.contact.displayName} src={c.contact.avatarUrl} size={20} />,
+              icon: c.contact ? <Avatar name={c.contact.displayName} src={c.contact.avatarUrl} size={20} /> : <Bug className="size-4 text-muted" />,
               hint: `#${c.number}${c.spam ? " · Spam" : c.status !== "open" ? ` · ${c.status === "closed" ? "Closed" : "Snoozed"}` : ""}`,
               run: () => navigate(`/admin/inbox/${c.spam ? "spam" : "all"}/${c.id}${c.spam || c.status === "open" ? "" : `?status=${c.status}`}`),
             });

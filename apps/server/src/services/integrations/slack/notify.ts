@@ -61,7 +61,7 @@ const CHANNEL_LABEL: Record<Conversation["channel"], string> = { chat: "Messenge
 /** Root message for a conversation: who wrote, what they said, state and buttons. */
 export async function conversationMessage(conv: Conversation, first: Message | null) {
   const [contact, assignee] = await Promise.all([
-    db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) }),
+    conv.contactId ? db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) }) : undefined,
     conv.assigneeId ? db.query.users.findFirst({ where: eq(schema.users.id, conv.assigneeId) }) : null,
   ]);
   const who = contact ? contactDisplayName(contact) : "A visitor";

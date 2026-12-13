@@ -1,6 +1,6 @@
 /* Shapes returned by /api/inbox and /api/contacts (see apps/server/src/routes/inbox.ts). */
 
-export type View = "mine" | "unassigned" | "all" | "mentions" | "tickets" | "my-tickets" | "created" | "spam" | "team";
+export type View = "mine" | "unassigned" | "all" | "mentions" | "tickets" | "my-tickets" | "trackers" | "created" | "spam" | "team";
 export type Status = "open" | "snoozed" | "closed";
 export type Sort = "newest" | "oldest" | "waiting" | "priority";
 export type Channel = "chat" | "email" | "portal";
@@ -31,7 +31,9 @@ export type ConversationItem = {
 };
 
 export type TicketState = "submitted" | "in_progress" | "waiting_on_customer" | "resolved";
-export type TicketCategory = "customer" | "back_office";
+export type TicketCategory = "customer" | "back_office" | "tracker";
+/** A state's wording on a ticket type (Settings → Ticket types). */
+export type TicketStateLabel = { label: string; customerLabel: string; notify: boolean };
 export type TicketAttributeType = "text" | "long_text" | "number" | "list" | "boolean" | "date";
 export type TicketAttributeDef = {
   id: string;
@@ -50,6 +52,8 @@ export type TicketType = {
   category: TicketCategory;
   customerCanCreate: boolean;
   attributes: TicketAttributeDef[];
+  /** Every state's wording, defaults filled in. */
+  states: Record<TicketState, TicketStateLabel>;
   archived: boolean;
   position: number;
   ticketCount?: number;
@@ -59,6 +63,8 @@ export type TicketInfo = {
   type: { id: string; name: string; icon: string; category: TicketCategory } | null;
   category: TicketCategory;
   state: TicketState;
+  /** The state's name for the team, as the ticket's type words it. */
+  stateLabel: string;
   title: string;
   attributes: Record<string, unknown>;
   createdAt: string;
@@ -67,7 +73,8 @@ export type TicketInfo = {
 
 export type ListItem = ConversationItem & {
   unread: boolean;
-  contact: { id: string; name: string | null; email: string | null; avatarUrl: string | null; kind: "lead" | "user"; displayName: string };
+  /** Null on tracker tickets, which aren't about one customer. */
+  contact: { id: string; name: string | null; email: string | null; avatarUrl: string | null; kind: "lead" | "user"; displayName: string } | null;
   assignee: Person | null;
   tags: Tag[];
 };
@@ -85,7 +92,7 @@ export type Counts = {
   waiting: number;
   unread: number;
   tags: Record<string, number>;
-  tickets: { all: number; mine: number; states: Partial<Record<TicketState, number>> };
+  tickets: { all: number; mine: number; trackers: number; states: Partial<Record<TicketState, number>> };
 };
 
 export type Attachment = { id: string; filename: string; contentType: string; size: number; url: string };
@@ -123,7 +130,8 @@ export type ContactFull = {
 
 export type ConversationDetail = {
   conversation: ConversationItem & { contactLastReadAt: string | null; agentLastReadAt: string | null; firstResponseAt: string | null; rating: number | null; ratingRemark: string | null };
-  contact: ContactFull;
+  /** Null on tracker tickets. */
+  contact: ContactFull | null;
   assignee: Person | null;
   team: TeamRef | null;
   messages: Message[];
@@ -133,6 +141,10 @@ export type ConversationDetail = {
   ticketType: TicketType | null;
   linkedConversation: ConversationItem | null;
   linkedTickets: ConversationItem[];
+  /** Tracker tickets: the conversations and customer tickets linked to it. */
+  trackerLinks: (ConversationItem & { contact: { id: string; displayName: string; avatarUrl: string | null; email: string | null } | null })[];
+  /** Other conversations: the trackers they're linked to. */
+  trackers: ConversationItem[];
 };
 
 export type TeamMember = { id: string; name: string; email: string; role: "owner" | "admin" | "agent"; avatarUrl: string | null; away: boolean };

@@ -11,6 +11,7 @@ export type Route =
   | { name: "messages" }
   | { name: "tickets" }
   | { name: "ticket-new"; typeId: string }
+  | { name: "ticket"; id: string }
   | { name: "help"; focusSearch?: boolean }
   | { name: "news" }
   | { name: "conversation"; id?: string; prefill?: string }
@@ -30,10 +31,16 @@ export type Store = {
   tab: Tab;
   route: Route;
   canGoBack: boolean;
+  /** The route under the current one, if any (to step back instead of stacking the same view twice). */
+  previous: Route | null;
   push: (r: Route) => void;
   replace: (r: Route) => void;
   back: () => void;
   setTab: (t: Tab) => void;
+  /** The Tickets tab is showing: tickets are turned on and the contact has at least one. */
+  ticketsTab: boolean;
+  /** The contact just created a ticket: show the Tickets tab without waiting for a reload. */
+  ticketCreated: () => void;
   open: boolean;
   mobile: boolean;
   /** The messenger is showing its dark theme. */

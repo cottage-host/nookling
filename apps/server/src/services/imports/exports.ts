@@ -129,9 +129,9 @@ function conversationsCsv(r: ExportRange, tickets: boolean) {
             .limit(l)
             .offset(o),
         )) {
-          const contacts = await contactMap(rows.map((x) => x.c.contactId));
+          const contacts = await contactMap(rows.flatMap((x) => (x.c.contactId ? [x.c.contactId] : [])));
           yield rows.map(({ c, messages }) => {
-            const ct = contacts.get(c.contactId);
+            const ct = c.contactId ? contacts.get(c.contactId) : undefined;
             const assignee = c.assigneeId ? (users.get(c.assigneeId)?.email ?? "") : "";
             if (tickets) {
               const type = c.ticketTypeId ? types.get(c.ticketTypeId) : undefined;
@@ -165,9 +165,9 @@ function messagesCsv(r: ExportRange) {
             .limit(l)
             .offset(o),
         )) {
-          const contacts = await contactMap(rows.map((x) => x.c.contactId));
+          const contacts = await contactMap(rows.flatMap((x) => (x.c.contactId ? [x.c.contactId] : [])));
           yield rows.map(({ c, m }) => {
-            const ct = contacts.get(c.contactId);
+            const ct = c.contactId ? contacts.get(c.contactId) : undefined;
             const u = m.authorUserId ? users.get(m.authorUserId) : undefined;
             const authorType = m.isNote ? "note" : m.authorType === "agent" ? "admin" : m.authorType === "contact" ? "user" : m.authorType;
             const authorName = m.authorType === "contact" ? (ct?.name ?? "") : (u?.name ?? "");

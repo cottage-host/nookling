@@ -24,6 +24,7 @@ import {
   UserMinus,
   Ticket,
   TicketPlus,
+  Bug,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -37,6 +38,7 @@ import { Composer } from "./Composer";
 import { ContactPanel } from "./ContactPanel";
 import { CreatePostModal } from "./modals";
 import { ConvertToTicketModal, TicketStatePicker } from "./tickets";
+import { LinkTrackerModal } from "./trackers";
 import type { ConversationDetail, Message } from "./types";
 
 const PANEL_KEY = "nookling.inbox.panel";
@@ -136,7 +138,9 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
   const block = useBlockSender(d);
   const [postOpen, setPostOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
+  const [trackerOpen, setTrackerOpen] = useState(false);
   const ticket = c.ticket;
+  const tracker = ticket?.category === "tracker";
   const patch = useConversationPatch(c.id);
 
   const snooze = (until: Date) => {
@@ -155,20 +159,27 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
           <Ticket /> Convert to ticket
         </MenuItem>
       )}
-      {ticket?.category !== "back_office" && (
-        <MenuItem onClick={() => { close(); navigate(`/admin/inbox/new-ticket?linked=${c.id}`); }}>
-          <TicketPlus /> Create back-office ticket
+      {d.contact && ticket?.category !== "back_office" && (
+        <>
+          <MenuItem onClick={() => { close(); navigate(`/admin/inbox/new-ticket?linked=${c.id}`); }}>
+            <TicketPlus /> Create back-office ticket
+          </MenuItem>
+          <MenuItem onClick={() => { close(); setTrackerOpen(true); }}>
+            <Bug /> Link to tracker
+          </MenuItem>
+        </>
+      )}
+      {d.contact && (
+        <MenuItem onClick={() => { close(); setPostOpen(true); }}>
+          <Lightbulb /> Create feedback post
         </MenuItem>
       )}
-      <MenuItem onClick={() => { close(); setPostOpen(true); }}>
-        <Lightbulb /> Create feedback post
-      </MenuItem>
-      {c.spam ? (
+      {tracker ? null : c.spam ? (
         <>
           <MenuItem onClick={() => { close(); patch.mutate({ spam: false }, { onSuccess: () => toast.ok("Moved back to the inbox") }); }}>
             <ShieldCheck /> Not spam
           </MenuItem>
-          {!d.contact.blocked && (
+          {d.contact && !d.contact.blocked && (
             <MenuItem danger onClick={() => { close(); block.mutate(); }}>
               <Ban /> Block sender
             </MenuItem>
@@ -247,7 +258,7 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
         title={
           <span className="flex min-w-0 items-center gap-2">
             {ticket && <span aria-hidden>{ticket.type?.icon ?? "🎫"}</span>}
-            <span className="truncate">{ticket ? ticket.title : d.contact.displayName}</span>
+            <span className="truncate">{ticket ? ticket.title : d.contact?.displayName}</span>
             <span className="shrink-0 text-xs font-normal tracking-normal text-faint">#{c.number}</span>
             {c.priority && <Flag className="size-4 shrink-0 fill-brass text-brass" aria-label="Priority" />}
           </span>
@@ -259,7 +270,7 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
             <ChannelIcon className="size-3.5 shrink-0" aria-hidden />
             <span className="truncate">
               {(ticket
-                ? [ticket.type?.name ?? "Ticket", ticket.category === "back_office" ? "Back-office" : null, d.contact.displayName]
+                ? [ticket.type?.name ?? "Ticket", ticket.category === "back_office" ? "Back-office" : tracker ? `Tracker · ${d.trackerLinks.length} linked` : null, d.contact?.displayName]
                 : [c.subject || (c.channel === "email" ? "Email" : "Chat")]
               ).filter(Boolean).join(" · ")}
             </span>
@@ -355,6 +366,7 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
 
       <CreatePostModal open={postOpen} onClose={() => setPostOpen(false)} d={d} />
       <ConvertToTicketModal open={convertOpen} onClose={() => setConvertOpen(false)} d={d} />
+      {trackerOpen && <LinkTrackerModal d={d} onClose={() => setTrackerOpen(false)} />}
     </>
   );
 }
@@ -362,10 +374,10 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
 function useBlockSender(d: ConversationDetail) {
   const invalidate = useInvalidateInbox();
   return useMutation({
-    mutationFn: () => api.patch(`/contacts/${d.contact.id}`, { blocked: true }),
+    mutationFn: () => api.patch(`/contacts/${d.contact?.id}`, { blocked: true }),
     onSuccess: () => {
       invalidate(d.conversation.id);
-      toast.ok(`Blocked ${d.contact.displayName}. Their messages and emails will be ignored.`);
+      toast.ok(`Blocked ${d.contact?.displayName ?? "the sender"}. Their messages and emails will be ignored.`);
     },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -393,7 +405,7 @@ function SpamBanner({ d }: { d: ConversationDetail }) {
             <Button size="sm" variant="outline" onClick={() => notSpam.mutate()} loading={notSpam.isPending}>
               <ShieldCheck /> Not spam
             </Button>
-            {!d.contact.blocked && (
+            {d.contact && !d.contact.blocked && (
               <Button size="sm" variant="danger" onClick={() => block.mutate()} loading={block.isPending}>
                 <Ban /> Block sender
               </Button>
@@ -401,7 +413,7 @@ function SpamBanner({ d }: { d: ConversationDetail }) {
           </div>
         }
       >
-        Marked as spam. It's closed and hidden from your inbox{d.contact.blocked ? `, and ${d.contact.displayName} is blocked` : ""}.
+        Marked as spam. It's closed and hidden from your inbox{d.contact?.blocked ? `, and ${d.contact.displayName} is blocked` : ""}.
       </Callout>
     </div>
   );
@@ -484,7 +496,7 @@ function Thread({ d, contactTyping }: { d: ConversationDetail; contactTyping: bo
             </Fragment>
           );
         })}
-        {contactTyping && (
+        {contactTyping && d.contact && (
           <div className="flex items-end gap-2.5">
             <Avatar name={d.contact.displayName} src={d.contact.avatarUrl} size={28} />
             <div className="rounded-2xl rounded-bl-md border border-line bg-card px-3.5 py-3" aria-label={`${d.contact.displayName} is typing`}>
@@ -532,11 +544,21 @@ function systemText(m: Message) {
     case "ticket_created":
       return `${actor ? `${actor} ${e.converted ? "converted this to" : "created"}` : "Customer created"} a ${String(e.typeName ?? "ticket")} ticket: ${String(e.title ?? "")}`;
     case "ticket_state": {
-      const to = TICKET_STATES.find((x) => x.id === e.to)?.label ?? String(e.to);
+      const to = e.label ? String(e.label) : (TICKET_STATES.find((x) => x.id === e.to)?.label ?? String(e.to));
       return actor ? `${actor} moved the ticket to ${to}` : `Ticket moved to ${to} after the customer replied`;
     }
     case "ticket_linked":
       return `${actor ?? "Someone"} created back-office ticket #${String(e.number)}: ${String(e.title ?? "")}`;
+    case "tracker_linked":
+      return `${actor ?? "Someone"} linked this to tracker #${String(e.number)}: ${String(e.title ?? "")}`;
+    case "tracker_unlinked":
+      return `${actor ?? "Someone"} unlinked this from tracker #${String(e.number)}`;
+    case "tracker_link_added":
+      return `${actor ?? "Someone"} linked conversation #${String(e.number)}${e.contactName ? ` with ${String(e.contactName)}` : ""}`;
+    case "tracker_link_removed":
+      return `${actor ?? "Someone"} unlinked conversation #${String(e.number)}`;
+    case "tracker_state":
+      return `Tracker #${String(e.number)} moved to ${String(e.label ?? e.to)}${e.title ? `: ${String(e.title)}` : ""}`;
     default:
       return m.body || String(e.kind ?? "Update");
   }
