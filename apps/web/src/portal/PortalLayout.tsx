@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Search } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,8 +14,17 @@ import { useBrandPalette } from "@/lib/accent";
 import { PoweredBy } from "@/components/PoweredBy";
 import { NotFound } from "@/components/NotFound";
 
-type Messenger = ((cmd: string, ...args: unknown[]) => unknown) & { loaded?: boolean };
+type Messenger = ((cmd: string, ...args: unknown[]) => unknown) & { loaded?: boolean; booted?: boolean };
 const messenger = () => (window as unknown as { Nookling?: Messenger }).Nookling;
+
+const onMessengerChange = (cb: () => void) => {
+  window.addEventListener("nookling:change", cb);
+  return () => window.removeEventListener("nookling:change", cb);
+};
+/** Whether the messenger is running on this page, so "Send us a message" buttons only show when they work. */
+export const useMessengerReady = () => useSyncExternalStore(onMessengerChange, () => !!messenger()?.booted);
+/** Opens the messenger on a new conversation. */
+export const openNewMessage = () => messenger()?.("showNewMessage");
 
 let wantMessenger = false;
 /** Which signed-in customer (or null for a guest) the messenger was last booted for. */

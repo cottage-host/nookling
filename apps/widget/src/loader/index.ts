@@ -14,7 +14,7 @@ import { playSound, unlockAudio, unlockOnFirstGesture } from "../shared/sounds";
 import type { BootInfo, Dist, FrameView, HostSettings, NotifyPayload, ToFrame, ToLoader } from "../shared/protocol";
 
 type Callback = (...args: unknown[]) => void;
-type NooklingFn = ((command: string, ...args: unknown[]) => unknown) & { q?: IArguments[] | unknown[][]; loaded?: boolean };
+type NooklingFn = ((command: string, ...args: unknown[]) => unknown) & { q?: IArguments[] | unknown[][]; loaded?: boolean; booted?: boolean };
 
 declare global {
   interface Window {
@@ -206,9 +206,11 @@ declare global {
         pendingNav = null;
         if (pendingOpen) show();
         pendingOpen = false;
+        setBooted(true);
         break;
       case "boot-failed":
         console.warn(`[Nookling] Messenger could not start: ${msg.error}`);
+        setBooted(false);
         break;
       case "token":
         writeToken(msg.token);
@@ -477,7 +479,16 @@ declare global {
     else document.addEventListener("DOMContentLoaded", start, { once: true });
   }
 
+  /** `Nookling.booted` says whether the messenger is running; "nookling:change" fires when that changes. */
+  function setBooted(on: boolean) {
+    const fn = window.Nookling;
+    if (!fn || fn.booted === on) return;
+    fn.booted = on;
+    window.dispatchEvent(new Event("nookling:change"));
+  }
+
   function shutdown() {
+    setBooted(false);
     clearToken();
     if (savedOverflow !== null) document.documentElement.style.overflow = savedOverflow;
     savedOverflow = null;
