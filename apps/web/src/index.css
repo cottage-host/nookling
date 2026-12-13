@@ -112,6 +112,16 @@
 .rich-editor img.ProseMirror-selectednode { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 
 /*
+ * Touch screens: iOS zooms into any field with text under 16px when it gets focus, and doesn't zoom
+ * back out. Outside a layer, so it beats the text-sm utilities on fields.
+ */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, .rich-editor, [contenteditable="true"] {
+    font-size: 16px;
+  }
+}
+
+/*
  * Dark theme. The portal (PortalLayout, feedback embed) and the staff app (AdminApp) each set
  * data-theme on <html> from their own preference while mounted; see lib/theme.ts. Pages
  * outside both (the messenger widget is separate) never get the attribute and stay light.

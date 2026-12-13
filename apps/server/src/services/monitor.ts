@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "../db/index.js";
-import { getSetting } from "../lib/settings.js";
+import { featureOn, getSetting } from "../lib/settings.js";
 import {
   OPEN_STATUSES,
   deriveMonitorStatus,
@@ -222,6 +222,8 @@ async function tick() {
   if (ticking) return;
   ticking = true;
   try {
+    // Status module turned off: no checks and no automatic incidents.
+    if (!(await featureOn("status"))) return;
     await advanceMaintenance();
     // Checks run in the background so a slow target never blocks the scheduler.
     const ids = await dueComponentIds();

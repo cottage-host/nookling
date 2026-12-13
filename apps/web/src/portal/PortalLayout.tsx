@@ -12,6 +12,7 @@ import { onBrandColor } from "@/components/kit";
 import { PortalSearch } from "./PortalSearch";
 import { useBrandPalette } from "@/lib/accent";
 import { PoweredBy } from "@/components/PoweredBy";
+import { NotFound } from "@/components/NotFound";
 
 type Messenger = ((cmd: string, ...args: unknown[]) => unknown) & { loaded?: boolean };
 const messenger = () => (window as unknown as { Nookling?: Messenger }).Nookling;
@@ -121,6 +122,8 @@ export function PortalLayout() {
   if (!settings.data) return <div className="portal min-h-dvh bg-paper"><PageLoader /></div>;
   const { workspace } = settings.data;
   const m = workspace.modules;
+  // A page that's turned off (or whose module is) is gone for visitors, links and bookmarks included.
+  const pageOff = (["feedback", "roadmap", "changelog", "help", "status"] as const).some((k) => !m[k] && (pathname === `/${k}` || pathname.startsWith(`/${k}/`)));
   const tabs = [
     m.feedback && { to: "/feedback", label: "Feedback" },
     m.roadmap && { to: "/roadmap", label: "Roadmap" },
@@ -211,7 +214,7 @@ export function PortalLayout() {
       </header>
       <PortalSearch open={searching} onClose={() => setSearching(false)} />
       <main className="flex-1">
-        <Outlet />
+        {pageOff ? <NotFound /> : <Outlet />}
       </main>
       <footer className="mx-auto flex w-full max-w-6xl justify-center px-5 pt-4 pb-10">
         <PoweredBy />

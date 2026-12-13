@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { usePublicSettings } from "@/lib/session";
 import {
   Activity,
   AtSign,
@@ -78,9 +79,13 @@ export function GlobalSearch() {
     };
   }, [open]);
 
+  // Turned-off modules (Settings → General) leave the palette too.
+  const features = usePublicSettings().data?.workspace.features;
+  const isOff = (to: string) =>
+    (["help", "feedback", "changelog", "status"] as const).some((f) => features?.[f] === false && to.startsWith(`/admin/${f}`));
   const goTo = useMemo<Command[]>(() => {
     const g = "Go to";
-    const nav = (id: string, label: string, to: string, icon: React.ReactNode, keywords?: string): Command => ({ id: `go-${id}`, label, icon, keywords, group: g, run: () => navigate(to) });
+    const nav = (id: string, label: string, to: string, icon: React.ReactNode, keywords?: string) => ({ id: `go-${id}`, label, icon, keywords, group: g, to, run: () => navigate(to) });
     return [
       nav("mine", "Your inbox", "/admin/inbox/mine", <UserCircle2 className="size-4" />, "inbox assigned me"),
       nav("unassigned", "Unassigned", "/admin/inbox/unassigned", <Inbox className="size-4" />, "inbox"),
@@ -107,8 +112,8 @@ export function GlobalSearch() {
       nav("settings-replies", "Settings · Saved replies", "/admin/settings/saved-replies", <FileText className="size-4" />, "macros"),
       nav("settings-tags", "Settings · Tags", "/admin/settings/tags", <FileText className="size-4" />),
       nav("profile", "Your profile", "/admin/settings/profile", <User className="size-4" />, "account password"),
-    ];
-  }, [navigate, teams.data]);
+    ].filter((c) => !isOff(c.to));
+  }, [navigate, teams.data, features]);
 
   const root = useMemo<PalettePage>(
     () => ({
@@ -147,7 +152,7 @@ export function GlobalSearch() {
               hint: c.kind === "user" ? "User" : "Lead",
               run: () => navigate(`/admin/contacts/${c.id}`),
             });
-          for (const a of r.articles)
+          for (const a of features?.help === false ? [] : r.articles)
             items.push({
               id: `a-${a.id}`,
               group: "Help articles",
@@ -157,7 +162,7 @@ export function GlobalSearch() {
               hint: a.status === "draft" ? "Draft" : undefined,
               run: () => navigate(`/admin/help/articles/${a.id}`),
             });
-          for (const p of r.posts)
+          for (const p of features?.feedback === false ? [] : r.posts)
             items.push({
               id: `f-${p.id}`,
               group: "Feedback",
@@ -166,7 +171,7 @@ export function GlobalSearch() {
               hint: `${p.voteCount} vote${p.voteCount === 1 ? "" : "s"}${p.status ? ` · ${p.status}` : ""}`,
               run: () => navigate(`/admin/feedback?post=${encodeURIComponent(p.slug)}`),
             });
-          for (const e of r.changelog)
+          for (const e of features?.changelog === false ? [] : r.changelog)
             items.push({
               id: `l-${e.id}`,
               group: "Changelog",
@@ -184,7 +189,7 @@ export function GlobalSearch() {
         };
       },
     }),
-    [goTo, navigate],
+    [goTo, navigate, features],
   );
 
   return <Palette open={open} onClose={() => setOpen(false)} root={root} label="Search and go to" footer={<PaletteHints>{modKey}K to open anywhere</PaletteHints>} />;

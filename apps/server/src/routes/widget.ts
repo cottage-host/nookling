@@ -252,7 +252,10 @@ widget.post("/boot", async (c) => {
     contact: meContact(contact),
     settings: {
       ...pub.widget,
-      // Cards for portal modules only show while the module itself is on.
+      // Help and News live in the messenger itself, so they only need their module in use.
+      showHelp: pub.widget.showHelp && pub.workspace.features.help,
+      showNews: pub.widget.showNews && pub.workspace.features.changelog,
+      // Status and feedback cards link to the portal, so the portal page has to be on too.
       showStatus: pub.widget.showStatus && pub.workspace.modules.status,
       showFeedback: pub.widget.showFeedback && pub.workspace.modules.feedback,
       // The GIF button only shows once there's a key to search with.
