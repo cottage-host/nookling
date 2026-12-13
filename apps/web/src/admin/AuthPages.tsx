@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { KeyRound } from "lucide-react";
@@ -41,8 +41,10 @@ function useAuthSubmit<T>(fn: () => Promise<T>, onDone: (r: T) => void) {
   return useMutation({
     mutationFn: fn,
     onSuccess: async (r) => {
-      await qc.invalidateQueries({ queryKey: ["me"] });
-      await qc.invalidateQueries({ queryKey: ["setup"] });
+      // refetchType "all": the admin layout isn't mounted yet, so its queries are inactive and
+      // would otherwise keep their old answers (e.g. needsSetup: true) and bounce straight back.
+      await qc.invalidateQueries({ queryKey: ["me"], refetchType: "all" });
+      await qc.invalidateQueries({ queryKey: ["setup"], refetchType: "all" });
       onDone(r);
     },
   });
@@ -51,8 +53,12 @@ function useAuthSubmit<T>(fn: () => Promise<T>, onDone: (r: T) => void) {
 export function SetupPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState({ workspaceName: "", name: "", email: "", password: "" });
-  const m = useAuthSubmit(() => api.post("/auth/setup", form), () => navigate("/admin/inbox"));
+  const setup = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needsSetup: boolean }>("/auth/setup") });
+  const m = useAuthSubmit(() => api.post("/auth/setup", form), () => navigate("/admin/inbox", { replace: true }));
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
+  if (setup.isLoading) return <AuthLoader />;
+  // Already set up: send people to the admin, which shows sign-in if they need it.
+  if (setup.data && !setup.data.needsSetup && !m.isPending && !m.isSuccess) return <Navigate to="/admin" replace />;
   return (
     <AuthShell title="Set up Nookling" subtitle="Create your workspace and the owner account. You can invite your team afterwards.">
       <form className="space-y-4" onSubmit={(e: FormEvent) => { e.preventDefault(); m.mutate(); }}>
