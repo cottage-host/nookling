@@ -46,7 +46,9 @@ export type ToFrame =
   | { ing: 1; to: "frame"; type: "visibility"; open: boolean; mobile: boolean }
   | { ing: 1; to: "frame"; type: "navigate"; target: FrameView }
   /** Inline reply typed into a notification card while the messenger is closed. */
-  | { ing: 1; to: "frame"; type: "reply"; conversationId: string; body: string };
+  | { ing: 1; to: "frame"; type: "reply"; conversationId: string; body: string }
+  /** Preview mode: unsaved messenger settings from the staff app. */
+  | { ing: 1; to: "frame"; type: "preview"; settings: Record<string, unknown> };
 
 export type BootInfo = {
   token: string;
@@ -55,6 +57,8 @@ export type BootInfo = {
   position: "left" | "right";
   theme: "light" | "dark" | "system";
   hideLauncher: boolean;
+  /** Missing from frames older than the loader; the owl then. */
+  launcherIcon?: string;
   sounds: boolean;
   unreadCount: number;
   workspaceName: string;

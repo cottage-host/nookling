@@ -21,7 +21,8 @@ export const defaults = {
   },
   widget: {
     color: null as string | null, // falls back to brandColor
-    greetingTitle: "Hi there 👋",
+    /** {first_name|there} becomes the visitor's first name, or "there" when it isn't known. */
+    greetingTitle: "Hi {first_name|there} 👋",
     greetingSubtitle: "How can we help?",
     /** Expected reply time shown to visitors. */
     replyTime: "minutes" as "minutes" | "hour" | "day" | "custom",
@@ -48,6 +49,8 @@ export const defaults = {
     portal: "everyone" as "everyone" | "signed-in" | "off",
     /** Hide the launcher entirely (open via API only). */
     hideLauncher: false,
+    /** Launcher icon: the Nookling owl, or a plainer chat icon (see widget/src/shared/launcher-icons.ts). */
+    launcherIcon: "owl" as "owl" | "bubble" | "bubbles" | "smile" | "question",
     /** Allowed origins for the widget (empty = any). */
     allowedOrigins: [] as string[],
     /** Show agent avatars + names in the header. */

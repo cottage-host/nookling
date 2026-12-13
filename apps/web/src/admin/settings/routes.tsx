@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useBreakpoint } from "@/lib/media";
 import { Link, Navigate, Outlet, type RouteObject } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,12 +6,12 @@ import {
   ArrowDownUp, BookText, Blocks, CircleUser, Copy, Globe, Mail, MessageCircle, MessageSquareText, MoreHorizontal, ShieldCheck, SlidersHorizontal, Tag, Ticket, Trash2, UserPlus, Users, UsersRound, Webhook,
 } from "lucide-react";
 import {
-  CellTitle, List, ListRow, ModuleLayout, Panel, PanelBody, PanelHeader, ResultsBar, SettingsPage, SettingsSection, StatusPill, SubNav, SubNavGroup, SubNavItem, Table, Td, Th, Tr, onBrandColor,
+  CellTitle, List, ListRow, ModuleLayout, Panel, PanelBody, PanelHeader, ResultsBar, SettingsPage, SettingsSection, StatusPill, SubNav, SubNavGroup, SubNavItem, Segmented, Table, Td, Th, Tr, onBrandColor,
 } from "@/components/kit";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { ago } from "@/lib/format";
-import { Avatar, Button, ErrorText, Field, IconButton, Input, ColorPicker, Menu, MenuItem, Modal, PageLoader, Select, Textarea, Toggle, toast } from "@/components/ui";
+import { Avatar, Button, ErrorText, Field, IconButton, Input, ColorPicker, Menu, MenuItem, Modal, PageLoader, Select, Textarea, Toggle, cx, toast } from "@/components/ui";
 import { SavedRepliesSettings, TagsSettings } from "../inbox/SettingsPages";
 import { TicketTypesSettings } from "../inbox/TicketSettings";
 import { TeamsSettings } from "../inbox/TeamsSettings";
@@ -26,14 +26,15 @@ import { SlackSettings } from "../integrations/slack/SlackSettings";
 import { GithubSettings } from "../integrations/github/GithubSettings";
 import { LinearSettings } from "../integrations/linear/LinearSettings";
 import { DomainsSettings } from "../domains/DomainsSettings";
-import { BackdropCanvas, BackgroundFields, backdropText, readBackdrop, type BackdropSettings } from "./MessengerBackground";
+import { BackgroundFields, readBackdrop, type BackdropSettings } from "./MessengerBackground";
+import { LAUNCHER_ICONS, LAUNCHER_ICON_LABELS, launcherIconSvg, type LauncherIcon } from "../../../../widget/src/shared/launcher-icons";
 
 /* Types mirror apps/server/src/lib/settings.ts */
 type Settings = {
   workspace: { name: string; logoUrl: string | null; brandColor: string; features: Record<"help" | "feedback" | "changelog" | "status", boolean>; modules: Record<"help" | "feedback" | "roadmap" | "changelog" | "status", boolean>; timezone: string };
   widget: {
     color: string | null; greetingTitle: string; greetingSubtitle: string; replyTime: "minutes" | "hour" | "day" | "custom"; replyTimeCustom: string;
-    position: "left" | "right"; theme: "light" | "dark" | "system"; gifs: boolean; klipyAppKey: string; showHelp: boolean; showNews: boolean; showTickets: boolean; showStatus: boolean; showFeedback: boolean; askEmail: boolean; sounds: boolean; hideLauncher: boolean; portal: "everyone" | "signed-in" | "off"; allowedOrigins: string[]; showTeam: boolean; emailUnreadAfterMinutes: number;
+    position: "left" | "right"; theme: "light" | "dark" | "system"; gifs: boolean; klipyAppKey: string; showHelp: boolean; showNews: boolean; showTickets: boolean; showStatus: boolean; showFeedback: boolean; askEmail: boolean; sounds: boolean; hideLauncher: boolean; launcherIcon: LauncherIcon; portal: "everyone" | "signed-in" | "off"; allowedOrigins: string[]; showTeam: boolean; emailUnreadAfterMinutes: number;
     background: BackdropSettings;
   };
   identity: { enforce: boolean; secret: string };
@@ -202,9 +203,6 @@ function MessengerSettings() {
   const { q, draft, set, save } = useSection("widget");
   // Modules that are off (Settings → General) don't appear in the messenger, whatever is set here.
   const f = q.data?.settings.workspace.features;
-  const shown = draft && f
-    ? { ...draft, showHelp: draft.showHelp && f.help, showNews: draft.showNews && f.changelog, showFeedback: draft.showFeedback && f.feedback, showStatus: draft.showStatus && f.status }
-    : draft;
   const identity = useSection("identity");
   const qc = useQueryClient();
   const [origins, setOrigins] = useState<string | null>(null);
@@ -227,7 +225,7 @@ function MessengerSettings() {
     <SettingsPage
       title="Messenger"
       subtitle="The chat widget on your website and app."
-      aside={<MessengerPreview widget={shown ?? draft} workspace={q.data.settings.workspace} />}
+      aside={<MessengerPreview widget={draft} />}
       actions={<SaveButton onSave={() => save.mutate({ ...draft, allowedOrigins: origins !== null ? origins.split(/\s+/).filter(Boolean) : draft.allowedOrigins })} loading={save.isPending} />}
     >
       <SettingsSection title="Install" description="Paste this before </body> on every page where the messenger should appear." layout="stack">
@@ -254,19 +252,18 @@ function MessengerSettings() {
           dark={draft.theme === "dark"}
           onChange={(background) => set({ background })}
         />
-        <Field label="Greeting"><Input value={draft.greetingTitle} onChange={(e) => set({ greetingTitle: e.target.value })} /></Field>
+        <Field
+          label="Greeting"
+          hint={<>Add <code className="rounded bg-ink/5 px-1">{"{first_name|there}"}</code> for the visitor's first name, with "there" when it isn't known. <code className="rounded bg-ink/5 px-1">{"{name}"}</code> gives the full name.</>}
+        >
+          <Input value={draft.greetingTitle} onChange={(e) => set({ greetingTitle: e.target.value })} />
+        </Field>
         <Field label="Intro"><Input value={draft.greetingSubtitle} onChange={(e) => set({ greetingSubtitle: e.target.value })} /></Field>
         <Field label="Theme" hint="Match the system follows each visitor's light or dark setting.">
           <Select value={draft.theme} onChange={(e) => set({ theme: e.target.value as Settings["widget"]["theme"] })}>
             <option value="light">Light</option>
             <option value="dark">Dark</option>
             <option value="system">Match the system</option>
-          </Select>
-        </Field>
-        <Field label="Position">
-          <Select value={draft.position} onChange={(e) => set({ position: e.target.value as "left" | "right" })}>
-            <option value="right">Bottom right</option>
-            <option value="left">Bottom left</option>
           </Select>
         </Field>
         <Field label="Reply time shown to visitors">
@@ -279,36 +276,61 @@ function MessengerSettings() {
         </Field>
         {draft.replyTime === "custom" && <Field label="Custom reply time"><Input value={draft.replyTimeCustom} onChange={(e) => set({ replyTimeCustom: e.target.value })} placeholder="We reply on weekdays, 9–5 CET" /></Field>}
       </SettingsSection>
-      <SettingsSection title="Behavior" description="What the messenger shows and where it may load.">
-        <Field label="On your portal" hint="The messenger on your help center, feedback boards and status page. Your own website follows the install code below.">
+      <SettingsSection title="Launcher" description="The button in the corner of the page that opens the messenger.">
+        <ToggleGroup>
+          <Toggle label="Hide the launcher" description={<>Open the messenger only from your own button, with <code className="rounded bg-ink/5 px-1">Nookling("show")</code>.</>} checked={draft.hideLauncher} onChange={(v) => set({ hideLauncher: v })} />
+        </ToggleGroup>
+        {!draft.hideLauncher && (
+          <Field label="Icon">
+            <LauncherIconPicker value={draft.launcherIcon ?? "owl"} color={draft.color ?? q.data.settings.workspace.brandColor} onChange={(launcherIcon) => set({ launcherIcon })} />
+          </Field>
+        )}
+        <Field label="Position" hint={draft.hideLauncher ? "Where the messenger opens." : "Where the launcher sits, and the messenger opens."}>
+          <Select value={draft.position} onChange={(e) => set({ position: e.target.value as "left" | "right" })}>
+            <option value="right">Bottom right</option>
+            <option value="left">Bottom left</option>
+          </Select>
+        </Field>
+      </SettingsSection>
+      <SettingsSection title="Home screen" description="What visitors find when they open the messenger. Modules turned off in General don't appear here.">
+        <ToggleGroup>
+          <Toggle label="Your team" description="Teammate avatars in the header." checked={draft.showTeam} onChange={(v) => set({ showTeam: v })} />
+          {f?.help !== false && <Toggle label="Help center" description="Search and articles, plus a Help tab." checked={draft.showHelp} onChange={(v) => set({ showHelp: v })} />}
+          {f?.changelog !== false && <Toggle label="News" description="Your latest changelog entries, plus a News tab." checked={draft.showNews} onChange={(v) => set({ showNews: v })} />}
+          <Toggle label="Tickets" description="A card to create a ticket, and a Tickets tab once someone has one. Needs a customer ticket type." checked={draft.showTickets} onChange={(v) => set({ showTickets: v })} />
+          {f?.feedback !== false && <Toggle label="Feature requests" description="Trending posts from your feedback boards, with voting." checked={draft.showFeedback} onChange={(v) => set({ showFeedback: v })} />}
+          {f?.status !== false && <Toggle label="Status" description="Your status page, and a heads-up during an incident before someone writes in." checked={draft.showStatus} onChange={(v) => set({ showStatus: v })} />}
+        </ToggleGroup>
+      </SettingsSection>
+      <SettingsSection title="Conversations" description="How visitors chat with your team.">
+        <ToggleGroup>
+          <Toggle label="Ask visitors for their email" description="So they can get replies by email after they leave." checked={draft.askEmail} onChange={(v) => set({ askEmail: v })} />
+          <Toggle label="Notification sounds" description="A soft chime when a reply arrives." checked={draft.sounds} onChange={(v) => set({ sounds: v })} />
+          <div>
+            <Toggle label="GIFs" description="Let visitors search and send GIFs, powered by KLIPY." checked={draft.gifs} onChange={(v) => set({ gifs: v })} />
+            {draft.gifs && (
+              <div className="pt-1 pb-3">
+                <Field label="KLIPY app key" hint={<>Create a free key at <a href="https://partner.klipy.com/" target="_blank" rel="noreferrer" className="text-pine underline">partner.klipy.com</a>. Visitors' browsers search KLIPY with it directly, as KLIPY requires, so it isn't secret.</>}>
+                  <Input value={draft.klipyAppKey} onChange={(e) => set({ klipyAppKey: e.target.value.trim() })} placeholder="Your app key" className="font-mono text-[13px]" />
+                </Field>
+              </div>
+            )}
+          </div>
+        </ToggleGroup>
+        <Field label="Email unread replies after" hint="If a visitor hasn't seen a reply in the messenger, it's emailed to them. 0 turns this off.">
+          <div className="flex items-center gap-2">
+            <div className="w-24"><Input type="number" min={0} max={1440} value={draft.emailUnreadAfterMinutes} onChange={(e) => set({ emailUnreadAfterMinutes: Number(e.target.value) })} /></div>
+            <span className="text-sm text-muted">minutes</span>
+          </div>
+        </Field>
+      </SettingsSection>
+      <SettingsSection title="Where it appears" description="Your portal, and the websites allowed to load the messenger.">
+        <Field label="On your portal" hint="The messenger on your help center, feedback boards and status page.">
           <Select value={draft.portal} onChange={(e) => set({ portal: e.target.value as Settings["widget"]["portal"] })}>
             <option value="everyone">Show to everyone</option>
             <option value="signed-in">Show only to signed-in customers</option>
             <option value="off">Don't show</option>
           </Select>
-        </Field>
-        <ToggleGroup>
-          <Toggle label="Show your team" description="Agent avatars in the messenger header." checked={draft.showTeam} onChange={(v) => set({ showTeam: v })} />
-          {f?.help !== false && <Toggle label="Help center in the messenger" checked={draft.showHelp} onChange={(v) => set({ showHelp: v })} />}
-          {f?.changelog !== false && <Toggle label="News in the messenger" description="Latest changelog entries." checked={draft.showNews} onChange={(v) => set({ showNews: v })} />}
-          <Toggle label="Tickets in the messenger" description="A Tickets tab where visitors follow their tickets, and a card to create one. Needs a customer ticket type." checked={draft.showTickets} onChange={(v) => set({ showTickets: v })} />
-          {f?.feedback !== false && <Toggle label="Feature requests in the messenger" description="Trending posts from your feedback boards, with voting." checked={draft.showFeedback} onChange={(v) => set({ showFeedback: v })} />}
-          {f?.status !== false && <Toggle label="Status in the messenger" description="Your status page on the home screen, and a heads-up during an incident before someone starts a conversation." checked={draft.showStatus} onChange={(v) => set({ showStatus: v })} />}
-          <Toggle label="Ask visitors for their email" description="So they can get replies by email after they leave." checked={draft.askEmail} onChange={(v) => set({ askEmail: v })} />
-          <Toggle label="GIFs" description="Let visitors search and send GIFs, powered by KLIPY." checked={draft.gifs} onChange={(v) => set({ gifs: v })} />
-          <Toggle label="Notification sounds" checked={draft.sounds} onChange={(v) => set({ sounds: v })} />
-          <Toggle label="Hide the launcher" description="Open the messenger only from your own button with Nookling('show')." checked={draft.hideLauncher} onChange={(v) => set({ hideLauncher: v })} />
-        </ToggleGroup>
-        {draft.gifs && (
-          <Field label="KLIPY app key" hint={<>Create a free key at <a href="https://partner.klipy.com/" target="_blank" rel="noreferrer" className="text-pine underline">partner.klipy.com</a>. Visitors' browsers search KLIPY with it directly, as KLIPY requires, so it isn't secret.</>}>
-            <Input value={draft.klipyAppKey} onChange={(e) => set({ klipyAppKey: e.target.value.trim() })} placeholder="Your app key" className="font-mono text-[13px]" />
-          </Field>
-        )}
-        <Field label="Email unread replies after" hint="If a customer hasn't seen a reply in the messenger, email it to them. 0 turns this off.">
-          <div className="flex items-center gap-2">
-            <div className="w-24"><Input type="number" min={0} max={1440} value={draft.emailUnreadAfterMinutes} onChange={(e) => set({ emailUnreadAfterMinutes: Number(e.target.value) })} /></div>
-            <span className="text-sm text-muted">minutes</span>
-          </div>
         </Field>
         <Field label="Allowed websites" hint="One origin per line, e.g. https://app.example.com. Leave empty to allow any site.">
           <Textarea rows={3} value={origins ?? draft.allowedOrigins.join("\n")} onChange={(e) => setOrigins(e.target.value)} onBlur={() => origins !== null && set({ allowedOrigins: origins.split(/\s+/).filter(Boolean) })} />
@@ -342,86 +364,77 @@ const replyTimeText: Record<Settings["widget"]["replyTime"], string> = {
 };
 
 /** A static mock of the messenger home screen that follows the unsaved draft. */
-function MessengerPreview({ widget, workspace }: { widget: Settings["widget"]; workspace: Settings["workspace"] }) {
-  const me = useMe();
-  const color = widget.color ?? workspace.brandColor;
-  // "Match the system" previews in light; the messenger itself follows each visitor.
-  const dark = widget.theme === "dark";
-  const bg = readBackdrop(widget.background);
-  const fg = backdropText(bg, color, dark) === "light" ? "#ffffff" : "#1a1a1a";
-  const card = dark
-    ? "rounded-xl bg-[#1e2125] px-4 py-3 ring-1 ring-[#2b2e34]"
-    : "rounded-xl bg-white px-4 py-3 shadow-[0_1px_3px_rgba(0,0,0,.08),0_0_0_1px_rgba(0,0,0,.04)]";
-  const sub = dark ? "text-[#a0a2a7]" : "text-[#737373]";
-  const body = dark ? "text-[#d2d4d8]" : "text-[#444]";
+function LauncherIconPicker({ value, color, onChange }: { value: LauncherIcon; color: string; onChange: (v: LauncherIcon) => void }) {
+  const fg = onBrandColor(color);
+  return (
+    <div role="radiogroup" aria-label="Launcher icon" className="flex flex-wrap gap-3">
+      {LAUNCHER_ICONS.map((icon) => (
+        <button
+          key={icon}
+          type="button"
+          role="radio"
+          aria-checked={value === icon}
+          aria-label={LAUNCHER_ICON_LABELS[icon]}
+          title={LAUNCHER_ICON_LABELS[icon]}
+          onClick={() => onChange(icon)}
+          className={cx(
+            "grid size-12 place-items-center rounded-full ring-offset-2 ring-offset-card transition-shadow focus-visible:outline-none",
+            value === icon ? "ring-2 ring-ink" : "ring-1 ring-line hover:ring-ink/40 focus-visible:ring-2 focus-visible:ring-ink/60",
+          )}
+          style={{ background: color, color: fg }}
+          dangerouslySetInnerHTML={{ __html: launcherIconSvg(icon, { fg, bg: color, size: 26 }) }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The real messenger (widget.js in preview mode), showing the unsaved settings as you change them. */
+const PREVIEW_W = 470;
+const PREVIEW_H = 820;
+const PREVIEW_DOC = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>html,body{margin:0;height:100%;background:transparent}</style></head><body><script>window.nooklingSettings={preview:true}</script><script src="/widget.js"></script></body></html>`;
+
+function MessengerPreview({ widget }: { widget: Settings["widget"] }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(400 / PREVIEW_W);
+  // A visitor whose name is known (your site passed it, or they're signed in to the portal), or not.
+  const [as, setAs] = useState<"anonymous" | "named">("anonymous");
+  const latest = useRef({ ...widget, previewName: as === "named" ? "Jane Cooper" : null });
+  latest.current = { ...widget, previewName: as === "named" ? "Jane Cooper" : null };
+  const send = () => (frame.current?.contentWindow as (Window & { Nookling?: (cmd: string, arg: unknown) => void }) | null)?.Nookling?.("preview", latest.current);
+  useEffect(send, [widget, as]);
+  // Laid out at desktop size, so the messenger keeps its desktop layout, then scaled to the column.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScale(Math.min(1, el.clientWidth / PREVIEW_W)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
     <div>
-      <div className="mb-2 flex items-center justify-between text-[12px] font-medium text-muted">
-        <span>Preview</span>
-        <span>Unsaved changes show here</span>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="text-[12px] font-medium text-muted">Preview · unsaved changes show here</span>
+        <Segmented
+          label="Preview as"
+          value={as}
+          onChange={setAs}
+          options={[
+            { value: "anonymous", label: "Visitor", title: "Someone whose name isn't known" },
+            { value: "named", label: "Jane Cooper", title: "A visitor whose name your site passes in, or who's signed in to your portal" },
+          ]}
+        />
       </div>
-      <div className="rounded-2xl border border-line bg-frame-2 p-5">
-        <div className={`mx-auto flex h-[560px] w-full max-w-[340px] flex-col overflow-hidden rounded-2xl shadow-pop ${dark ? "bg-[#121417] text-[#f3f3f4]" : "bg-[#f6f6f7] text-[#1a1a1a]"}`}>
-          <div className="relative shrink-0 px-5 pt-5 pb-16" style={{ color: fg }}>
-            <BackdropCanvas className={`absolute inset-x-0 top-0 ${bg.fade ? "-bottom-28" : "bottom-6"}`} settings={bg} color={color} dark={dark} />
-            <div className="relative flex min-h-8 items-center justify-between gap-2">
-              {workspace.logoUrl ? <img src={workspace.logoUrl} alt="" className="max-h-7 max-w-[130px] object-contain" /> : <span className="text-[15px] font-bold">{workspace.name}</span>}
-              {widget.showTeam && me.data?.user && <Avatar name={me.data.user.name} src={me.data.user.avatarUrl} size={28} className="ring-2" />}
-            </div>
-            <div className="relative mt-10 flex flex-col text-[24px] leading-tight font-bold tracking-[-0.02em]">
-              <span className="opacity-65">{widget.greetingTitle || " "}</span>
-              <span>{widget.greetingSubtitle || " "}</span>
-            </div>
-          </div>
-          <div className="relative -mt-10 flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden px-3">
-            <div className={card}>
-              <div className="text-[13.5px] font-semibold">Send us a message</div>
-              <div className={`text-[12.5px] ${sub}`}>{widget.replyTime === "custom" ? widget.replyTimeCustom || "We'll reply as soon as we can" : replyTimeText[widget.replyTime]}</div>
-            </div>
-            {widget.showHelp && (
-              <div className={card}>
-                <div className={`flex items-center justify-between rounded-lg px-3 py-2 text-[12.5px] font-medium ${dark ? "bg-[#26292e] text-[#d2d4d8]" : "bg-[#f2f2f3] text-[#555]"}`}>Search for help</div>
-                {["Getting started", "Account and billing"].map((t) => (
-                  <div key={t} className={`px-1 pt-2.5 text-[12.5px] ${body}`}>{t}</div>
-                ))}
-              </div>
-            )}
-            {widget.showFeedback && (
-              <div className={card}>
-                <div className="text-[12.5px] font-semibold">Feature requests</div>
-                {["Dark mode", "CSV export"].map((t, i) => (
-                  <div key={t} className={`mt-2 flex items-center gap-2 text-[12.5px] ${body}`}>
-                    <span className={`grid h-6 w-7 place-items-center rounded-md border text-[10.5px] font-bold ${dark ? "border-[#3d4148]" : "border-[#ececee]"}`}>{12 - i * 5}</span>
-                    {t}
-                  </div>
-                ))}
-              </div>
-            )}
-            {widget.showNews && (
-              <div className={card}>
-                <div className={`text-[11px] font-semibold tracking-wide uppercase ${sub}`}>Latest news</div>
-                <div className="mt-1 text-[13px] font-semibold">Your newest changelog entry</div>
-              </div>
-            )}
-            {widget.showStatus && (
-              <div className={card}>
-                <div className="flex items-center gap-2 text-[12.5px] font-semibold">
-                  <span className="size-2 rounded-full bg-[#2f9e5b]" />
-                  All systems operational
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className={`mt-4 flex ${widget.position === "left" ? "justify-start" : "justify-end"}`}>
-          {!widget.hideLauncher ? (
-            <span className="grid size-12 place-items-center rounded-full shadow-pop" style={{ background: color, color: fg }} aria-label="Launcher">
-              <svg viewBox="0 0 24 24" className="size-6" fill="currentColor" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" /></svg>
-            </span>
-          ) : (
-            <span className="text-[12px] text-muted">Launcher hidden — opens from your own button</span>
-          )}
-        </div>
+      <div ref={box} className="overflow-hidden rounded-2xl border border-line bg-frame-2" style={{ height: PREVIEW_H * scale }}>
+        <iframe
+          ref={frame}
+          title="Messenger preview"
+          srcDoc={PREVIEW_DOC}
+          onLoad={send}
+          className="block origin-top-left border-0"
+          style={{ width: PREVIEW_W, height: PREVIEW_H, transform: `scale(${scale})` }}
+        />
       </div>
     </div>
   );

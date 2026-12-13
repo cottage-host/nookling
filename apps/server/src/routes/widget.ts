@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "../db/index.js";
-import { type AppEnv, type Contact, contactIdFromPortalIdentity, contactIdFromToken, contactToken, meContact, publicUser, requireContact } from "../lib/auth.js";
+import { type AppEnv, type Contact, contactIdFromPortalIdentity, contactIdFromToken, contactToken, meContact, publicUser, requireContact, requireUser } from "../lib/auth.js";
 import { badRequest, forbidden, notFound, unauthorized } from "../lib/errors.js";
 import { getSetting, publicSettings } from "../lib/settings.js";
 import { publicUrl } from "../lib/domains.js";
@@ -246,33 +246,67 @@ widget.post("/boot", async (c) => {
       .from(schema.conversations)
       .where(and(eq(schema.conversations.contactId, contact.id), eq(schema.conversations.ticketCategory, "customer"))),
   ]);
-  const customerTypes = types.filter((t) => t.category === "customer");
   return c.json({
     token: contactToken(contact.id),
     contact: meContact(contact),
-    settings: {
-      ...pub.widget,
-      // Help and News live in the messenger itself, so they only need their module in use.
-      showHelp: pub.widget.showHelp && pub.workspace.features.help,
-      showNews: pub.widget.showNews && pub.workspace.features.changelog,
-      // Status and feedback cards link to the portal, so the portal page has to be on too.
-      showStatus: pub.widget.showStatus && pub.workspace.modules.status,
-      showFeedback: pub.widget.showFeedback && pub.workspace.modules.feedback,
-      // The GIF button only shows once there's a key to search with.
-      gifs: pub.widget.gifs && Boolean(pub.widget.klipyAppKey.trim()),
-      klipyAppKey: pub.widget.gifs ? pub.widget.klipyAppKey.trim() : "",
-      links: { status: publicUrl("status", "/status"), feedback: publicUrl("portal", "/feedback"), portal: publicUrl("portal", "/"), help: publicUrl("help", "/help") },
-      workspace: { name: pub.workspace.name, logoUrl: pub.workspace.logoUrl },
-    },
+    settings: messengerSettings(pub),
     team: team.team,
     online: team.online,
     unreadCount: [...unread.values()].reduce((a, b) => a + b, 0),
-    tickets: {
-      /** Show the Tickets tab: turned on, and a customer ticket type exists or the contact already has tickets. */
-      enabled: pub.widget.showTickets && (customerTypes.length > 0 || ticketCount[0].n > 0),
-      count: ticketCount[0].n,
-      types: pub.widget.showTickets ? customerTypes.filter((t) => t.customerCanCreate).map(publicTicketTypeDTO) : [],
-    },
+    tickets: messengerTickets(pub, types, ticketCount[0].n),
+  });
+});
+
+type PublicSettings = Awaited<ReturnType<typeof publicSettings>>;
+
+/** The settings a booted messenger gets: the widget settings, narrowed by what the workspace has turned on. */
+function messengerSettings(pub: PublicSettings) {
+  return {
+    ...pub.widget,
+    // Help and News live in the messenger itself, so they only need their module in use.
+    showHelp: pub.widget.showHelp && pub.workspace.features.help,
+    showNews: pub.widget.showNews && pub.workspace.features.changelog,
+    // Status and feedback cards link to the portal, so the portal page has to be on too.
+    showStatus: pub.widget.showStatus && pub.workspace.modules.status,
+    showFeedback: pub.widget.showFeedback && pub.workspace.modules.feedback,
+    // The GIF button only shows once there's a key to search with.
+    gifs: pub.widget.gifs && Boolean(pub.widget.klipyAppKey.trim()),
+    klipyAppKey: pub.widget.gifs ? pub.widget.klipyAppKey.trim() : "",
+    links: { status: publicUrl("status", "/status"), feedback: publicUrl("portal", "/feedback"), portal: publicUrl("portal", "/"), help: publicUrl("help", "/help") },
+    workspace: { name: pub.workspace.name, logoUrl: pub.workspace.logoUrl },
+  };
+}
+
+function messengerTickets(pub: PublicSettings, types: Awaited<ReturnType<typeof listTicketTypes>>, count: number) {
+  const customerTypes = types.filter((t) => t.category === "customer");
+  return {
+    /** Show the Tickets tab: turned on, and a customer ticket type exists or the contact already has tickets. */
+    enabled: pub.widget.showTickets && (customerTypes.length > 0 || count > 0),
+    count,
+    types: pub.widget.showTickets ? customerTypes.filter((t) => t.customerCanCreate).map(publicTicketTypeDTO) : [],
+  };
+}
+
+/**
+ * POST /api/widget/preview (staff): what a new visitor's messenger would boot with, using the unsaved
+ * widget settings in the body. Creates no contact and returns no token; the settings page shows the
+ * real messenger with it.
+ */
+widget.post("/preview", requireUser, async (c) => {
+  const draft = z.record(z.string(), z.unknown()).parse(await c.req.json().catch(() => ({})));
+  const [pub, team, types] = await Promise.all([publicSettings(), teamPreview(), listTicketTypes(false)]);
+  const known = Object.fromEntries(Object.entries(draft).filter(([k]) => k in pub.widget && k !== "allowedOrigins"));
+  const merged: PublicSettings = { ...pub, widget: { ...pub.widget, ...known, color: "color" in draft ? (typeof draft.color === "string" && draft.color) || pub.workspace.brandColor : pub.widget.color } as PublicSettings["widget"] };
+  return c.json({
+    token: "",
+    // The settings page can preview a visitor whose name is known, to show the greeting with it.
+    contact: { id: "preview", name: typeof draft.previewName === "string" ? draft.previewName.slice(0, 100) : null, email: null, avatarUrl: null, kind: "lead" },
+    settings: messengerSettings(merged),
+    team: team.team,
+    online: team.online,
+    unreadCount: 0,
+    tickets: messengerTickets(merged, types, 0),
+    preview: true,
   });
 });
 

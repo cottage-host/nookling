@@ -50,6 +50,16 @@ function bootPayload(token: string | null, s: HostSettings, url: string, referre
 
 const ROOT: Record<Tab, Route> = { home: { name: "home" }, messages: { name: "messages" }, tickets: { name: "tickets" }, help: { name: "help" }, news: { name: "news" } };
 const STANDALONE_KEY = "nookling:standalone-token";
+/** The staff app's settings preview: boots from unsaved settings, as a visitor who hasn't written yet. */
+const preview = /[#&]preview=1(&|$)/.test(location.hash);
+
+async function previewBoot(draft: Record<string, unknown>): Promise<BootResponse> {
+  // Staff-only, so it sends the staff session cookie (the messenger's own calls never do).
+  const res = await fetch("/api/widget/preview", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) });
+  const data = (await res.json().catch(() => null)) as (BootResponse & { error?: string }) | null;
+  if (!res.ok || !data) throw new Error(data?.error ?? `Preview failed (${res.status})`);
+  return data;
+}
 
 export function App() {
   const [boot, setBoot] = useState<BootResponse | null>(null);
@@ -66,6 +76,8 @@ export function App() {
   const seenMessages = useRef(new Set<string>());
   const typingTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const hostCtx = useRef<{ settings: HostSettings; url: string; referrer: string }>({ settings: {}, url: "", referrer: "" });
+  const previewDraft = useRef<Record<string, unknown>>({});
+  const previewTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pendingNav = useRef<FrameView | null>(null);
 
   const route = nav.stack[nav.stack.length - 1];
@@ -178,6 +190,15 @@ export function App() {
       const { settings, url, referrer } = hostCtx.current;
       const prevToken = getToken();
       try {
+        if (preview) {
+          const res = await previewBoot(previewDraft.current);
+          setBoot(res);
+          setBootError(null);
+          setConversations([]);
+          // Every change can move or restyle the launcher, so the loader hears about each one.
+          toLoader({ type: "booted", info: bootInfo(res) });
+          return;
+        }
         const res = await api.post<BootResponse>("/api/widget/boot", bootPayload(prevToken, settings, url, referrer));
         const contactChanged = state.current.boot && state.current.boot.contact.id !== res.contact.id;
         setToken(res.token);
@@ -185,20 +206,7 @@ export function App() {
         setBoot(res);
         setBootError(null);
         if (initial) {
-          toLoader({
-            type: "booted",
-            info: {
-              token: res.token,
-              contactId: res.contact.id,
-              color: res.settings.color,
-              position: res.settings.position,
-              theme: res.settings.theme ?? "light",
-              hideLauncher: res.settings.hideLauncher,
-              sounds: res.settings.sounds,
-              unreadCount: res.unreadCount,
-              workspaceName: res.settings.workspace.name,
-            },
-          });
+          toLoader({ type: "booted", info: bootInfo(res) });
         } else if (res.token !== prevToken) {
           toLoader({ type: "token", token: res.token, contactId: res.contact.id });
         }
@@ -251,6 +259,12 @@ export function App() {
         case "navigate":
           if (state.current.boot) applyView(m.target);
           else pendingNav.current = m.target;
+          break;
+        case "preview":
+          if (!preview) break;
+          previewDraft.current = m.settings;
+          clearTimeout(previewTimer.current);
+          previewTimer.current = setTimeout(() => runBoot(false), 150);
           break;
         case "reply":
           // Inline reply from a notification card: send it, then show the conversation (as Intercom does).
@@ -506,4 +520,19 @@ function PoweredBy() {
       <span aria-hidden="true" class="powered-mark" dangerouslySetInnerHTML={{ __html: POWERED_MARK }} />
     </a>
   );
+}
+
+function bootInfo(res: BootResponse) {
+  return {
+    token: res.token,
+    contactId: res.contact.id,
+    color: res.settings.color,
+    position: res.settings.position,
+    theme: res.settings.theme ?? "light",
+    hideLauncher: res.settings.hideLauncher,
+    launcherIcon: res.settings.launcherIcon,
+    sounds: res.settings.sounds,
+    unreadCount: res.unreadCount,
+    workspaceName: res.settings.workspace.name,
+  };
 }
