@@ -104,7 +104,7 @@ export function TicketTypesSettings() {
         )}
       </SettingsSection>
 
-      <SettingsSection layout="stack" title="Ticket states" description="Every ticket moves through these states. Customers see the label on the right and get an email when it changes. Each ticket type can rename them.">
+      <SettingsSection layout="stack" title="Ticket states" description="Every ticket moves through these states. Customers see the label on the right, and can get an email when it changes. Each ticket type can rename these and choose which states send an email.">
         <List inset={false}>
           {TICKET_STATES.map((s) => (
             <ListRow key={s.id}>
