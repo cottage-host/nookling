@@ -26,7 +26,7 @@ import {
 import { linksForPosts } from "../../services/integrations/issues/service.js";
 import { addVoter, changeStatus, createComment, insertPost, removeVoter } from "../feedback.js";
 import { normalizeCategories, validPostIds } from "../changelog.js";
-import { actingTeammate, input, invalid, notFound, pager, type ApiEnv } from "./helpers.js";
+import { ApiError, actingTeammate, input, invalid, notFound, pager, type ApiEnv } from "./helpers.js";
 
 /** Feedback, changelog, help center and status page. */
 export const contentApi = new Hono<ApiEnv>();
@@ -600,4 +600,114 @@ contentApi.patch("/status/incidents/:id", async (c) => {
     await postUpdate(c, inc.id, { ...body, status: body.status, message: body.message });
   }
   return c.json({ data: await incidentJSON(await getIncident(inc.id)) });
+});
+
+/* ───────────── Status subscribers ───────────── */
+// For keeping the status page's email list in step with your own user list. Addresses added here are
+// subscribed straight away: you vouch for them, so no confirmation email goes out.
+
+const SUB = schema.subscribers;
+const subscriberJSON = (s: typeof SUB.$inferSelect) => ({ object: "status_subscriber" as const, id: s.id, email: s.email, confirmed: s.confirmed, created_at: s.createdAt });
+const normEmail = (e: string) => e.trim().toLowerCase();
+const emailSchema = z.email("Enter a valid email address").max(320);
+
+const SUP = schema.subscriberSuppressions;
+
+/** Of these addresses, the ones that unsubscribed themselves. */
+async function suppressedOf(addrs: string[]) {
+  if (!addrs.length) return new Set<string>();
+  const rows = await db.select({ email: SUP.email }).from(SUP).where(and(eq(SUP.topic, "status"), inArray(SUP.email, addrs)));
+  return new Set(rows.map((r) => r.email));
+}
+
+/** Subscribes (and confirms) each address, except those who unsubscribed themselves; returns the rows, which were new, and which were skipped. */
+async function subscribeEmails(emails: string[]) {
+  const all = [...new Set(emails.map(normEmail))];
+  const suppressed = await suppressedOf(all);
+  const addrs = all.filter((a) => !suppressed.has(a));
+  if (!addrs.length) return { rows: [] as (typeof SUB.$inferSelect)[], added: new Set<string>(), suppressed };
+  const before = await db.select({ email: SUB.email, confirmed: SUB.confirmed }).from(SUB).where(and(eq(SUB.topic, "status"), inArray(SUB.email, addrs)));
+  const had = new Set(before.filter((r) => r.confirmed).map((r) => r.email));
+  const rows = await db
+    .insert(SUB)
+    .values(addrs.map((email) => ({ email, topic: "status" as const, confirmed: true })))
+    // Someone who asked on the status page but never clicked the link is confirmed now too.
+    .onConflictDoUpdate({ target: [SUB.email, SUB.topic], set: { confirmed: true } })
+    .returning();
+  return { rows, added: new Set(addrs.filter((a) => !had.has(a))), suppressed };
+}
+
+async function unsubscribeEmails(emails: string[]) {
+  const addrs = [...new Set(emails.map(normEmail))];
+  if (!addrs.length) return [] as string[];
+  const gone = await db.delete(SUB).where(and(eq(SUB.topic, "status"), inArray(SUB.email, addrs))).returning({ email: SUB.email });
+  return gone.map((g) => g.email);
+}
+
+contentApi.get("/status/subscribers", async (c) => {
+  const p = pager(c, SUB.createdAt, SUB.id);
+  const email = c.req.query("email");
+  const conds: (SQL | undefined)[] = [p.where, eq(SUB.topic, "status")];
+  if (email) conds.push(eq(SUB.email, normEmail(email)));
+  if (c.req.query("confirmed") === "true") conds.push(eq(SUB.confirmed, true));
+  if (c.req.query("confirmed") === "false") conds.push(eq(SUB.confirmed, false));
+  const rows = await db.select().from(SUB).where(and(...conds)).orderBy(...p.orderBy).limit(p.fetch);
+  const page = p.page(rows, (r) => r);
+  return c.json({ data: page.data.map(subscriberJSON), next_cursor: page.next_cursor });
+});
+
+/** Subscribe one address, confirmed, without a confirmation email. 201 when new, 200 when it was already subscribed. */
+contentApi.post("/status/subscribers", async (c) => {
+  const { email } = await input(c, z.object({ email: emailSchema }));
+  const { rows, added, suppressed } = await subscribeEmails([email]);
+  if (suppressed.size)
+    throw new ApiError(409, "unsubscribed", `${normEmail(email)} unsubscribed from status updates themselves. They can sign up again on your status page.`);
+  return c.json({ data: subscriberJSON(rows[0]!) }, added.size ? 201 : 200);
+});
+
+/** Unsubscribe by id, or by address with DELETE /status/subscribers?email=. */
+async function deleteSubscriber(where: SQL) {
+  const [gone] = await db.delete(SUB).where(and(eq(SUB.topic, "status"), where)).returning();
+  if (!gone) throw notFound("Subscriber");
+  return { data: { object: "status_subscriber" as const, id: gone.id, email: gone.email, deleted: true } };
+}
+contentApi.delete("/status/subscribers", async (c) => {
+  const email = c.req.query("email");
+  if (!email) throw invalid("Pass ?email= or use DELETE /status/subscribers/:id");
+  return c.json(await deleteSubscriber(eq(SUB.email, normEmail(email))));
+});
+contentApi.delete("/status/subscribers/:id", async (c) => c.json(await deleteSubscriber(eq(SUB.id, c.req.param("id")))));
+
+/**
+ * Sync in bulk: subscribe and/or unsubscribe up to 1,000 addresses per call. Addresses not listed are
+ * left alone, so people who subscribed on the status page themselves stay subscribed.
+ */
+contentApi.post("/status/subscribers/sync", async (c) => {
+  const body = await input(c, z.object({ subscribe: z.array(emailSchema).max(1000).default([]), unsubscribe: z.array(emailSchema).max(1000).default([]) }));
+  const unsub = new Set(body.unsubscribe.map(normEmail));
+  const both = body.subscribe.map(normEmail).filter((e) => unsub.has(e));
+  if (both.length) throw invalid(`An address can't be in both lists: ${both.slice(0, 5).join(", ")}`);
+  const { rows, added, suppressed } = await subscribeEmails(body.subscribe);
+  const removed = await unsubscribeEmails(body.unsubscribe);
+  return c.json({
+    data: {
+      subscribed: rows.length,
+      added: added.size,
+      already_subscribed: rows.length - added.size,
+      skipped_unsubscribed: [...suppressed],
+      unsubscribed: removed.length,
+      not_subscribed: new Set(body.unsubscribe.map(normEmail)).size - removed.length,
+    },
+  });
+});
+
+/** Addresses that unsubscribed themselves, which subscribe and sync skip. Newest first. */
+contentApi.get("/status/subscribers/unsubscribed", async (c) => {
+  const p = pager(c, SUP.createdAt, SUP.id);
+  const conds: (SQL | undefined)[] = [p.where, eq(SUP.topic, "status")];
+  const email = c.req.query("email");
+  if (email) conds.push(eq(SUP.email, normEmail(email)));
+  const rows = await db.select().from(SUP).where(and(...conds)).orderBy(...p.orderBy).limit(p.fetch);
+  const page = p.page(rows, (r) => r);
+  return c.json({ data: page.data.map((r) => ({ object: "status_unsubscribe" as const, email: r.email, unsubscribed_at: r.createdAt })), next_cursor: page.next_cursor });
 });

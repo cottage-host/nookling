@@ -122,15 +122,18 @@ status.get("/subscribe/confirm", async (c) => {
     .insert(schema.subscribers)
     .values({ email, topic: "status", confirmed: true })
     .onConflictDoUpdate({ target: [schema.subscribers.email, schema.subscribers.topic], set: { confirmed: true } });
+  // They asked for it themselves, so an earlier opt-out no longer stands.
+  await db.delete(schema.subscriberSuppressions).where(and(eq(schema.subscriberSuppressions.email, email), eq(schema.subscriberSuppressions.topic, "status")));
   return c.redirect("/status?subscribed=1");
 });
 
 async function unsubscribe(token: string | undefined) {
   const p = unsign(token);
   if (!p?.startsWith("status-unsub:")) return false;
-  await db
-    .delete(schema.subscribers)
-    .where(and(eq(schema.subscribers.email, p.slice("status-unsub:".length)), eq(schema.subscribers.topic, "status")));
+  const email = p.slice("status-unsub:".length);
+  await db.delete(schema.subscribers).where(and(eq(schema.subscribers.email, email), eq(schema.subscribers.topic, "status")));
+  // Remembered so an API sync of your user list can't subscribe them again.
+  await db.insert(schema.subscriberSuppressions).values({ email, topic: "status" }).onConflictDoNothing();
   return true;
 }
 status.get("/unsubscribe", async (c) =>
