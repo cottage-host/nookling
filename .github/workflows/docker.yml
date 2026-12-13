@@ -1,12 +1,12 @@
 name: Docker image
 
-# Publishes ghcr.io/<owner>/nookling.
-#   push to main  -> edge, sha-<short>
-#   tag v1.2.3    -> 1.2.3, 1.2, 1, latest
-#   tag v1.3.0-rc.1 -> 1.3.0-rc.1 only
+# Publishes ghcr.io/<owner>/nookling. Versions are YYYY.M.PATCH (see README "Releases").
+#   push to develop     -> edge, sha-<short>
+#   tag v2026.12.1      -> 2026.12.1, 2026.12, latest   (called by release.yml)
+#   tag v2027.1.0-rc.1  -> 2027.1.0-rc.1 only
 on:
   push:
-    branches: [main]
+    branches: [develop]
   workflow_call:
     inputs:
       ref:
@@ -37,11 +37,10 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/nookling
           tags: |
-            type=edge,branch=main
-            type=sha,enable=${{ github.ref == 'refs/heads/main' }}
+            type=edge,branch=develop
+            type=sha,enable=${{ github.ref == 'refs/heads/develop' }}
             type=semver,pattern={{version}},value=${{ inputs.ref }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.ref }}
-            type=semver,pattern={{major}},value=${{ inputs.ref }},enable=${{ !startsWith(inputs.ref, 'v0.') }}
           flavor: |
             latest=false
           labels: |

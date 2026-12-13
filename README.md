@@ -48,7 +48,7 @@ docker compose up -d
 
 Open `APP_URL/admin` to create your workspace and owner account. The public portal is at `APP_URL/`.
 
-The compose file uses the `latest` tag. To stay on a release, set `NOOKLING_VERSION` in `.env` (for example `NOOKLING_VERSION=1.2.0`, or `1.2` to follow patch releases). To upgrade, run `docker compose pull && docker compose up -d`. Migrations run on startup.
+The compose file uses the `latest` tag, which is always the newest release. To control when you move to a new monthly release, set `NOOKLING_VERSION` in `.env` to a month, such as `2026.12`. You still get that month's bug and security fixes. To upgrade, run `docker compose pull && docker compose up -d`. Migrations run on startup. See [Releases](#releases) for every tag.
 
 To build the image from source instead, clone the repository and run `docker compose up -d --build`.
 
@@ -180,14 +180,47 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 
 ## Releases
 
-Releases follow [semantic versioning](https://semver.org). Maintainers cut one by pushing a tag:
+Nookling uses calendar versioning: `YEAR.MONTH.PATCH`, such as `2026.12.0`. There's no leading zero on the month, so January 2027 is `2027.1.0`.
+
+- **Feature releases** come out once a month, as `YEAR.MONTH.0`. They can include larger changes, so read the release notes before upgrading.
+- **Bug and security fixes** come out as soon as they're ready, as patch releases of the current month: `2026.12.1`, `2026.12.2` and so on.
+
+| Image tag | What you get |
+| --- | --- |
+| `latest` | The newest release, including fixes. This is the default in `docker-compose.yml`. |
+| `2026.12` | The December 2026 release and its fixes. Move to the next month when you're ready. |
+| `2026.12.1` | Exactly this release. |
+| `edge` | The `develop` branch, rebuilt on every change. New features arrive here first, and so do new bugs. |
+
+### Branches
+
+- `develop` is the default branch. Pull requests go here, and it publishes the `edge` image.
+- `main` holds released code only. Every release is a tag on `main`.
+
+### Cutting a release
+
+For maintainers. Pushing a tag on `main` runs the checks, publishes the image tags above and creates a GitHub release with generated notes. A tag with a suffix, such as `v2027.1.0-rc.1`, is published as a prerelease and doesn't move `latest`.
+
+**Monthly release:** open a pull request from `develop` to `main`, merge it with **Create a merge commit** (not squash, so the branches stay in step), then tag the merge:
 
 ```sh
-git tag v1.2.0
-git push origin v1.2.0
+git switch main && git pull
+git tag v2026.12.0
+git push origin v2026.12.0
 ```
 
-The release workflow checks the build, publishes `ghcr.io/cottage-host/nookling` tagged `1.2.0`, `1.2`, `1` and `latest`, and creates a GitHub release with generated notes. A tag with a suffix, such as `v1.3.0-rc.1`, is published as a prerelease and doesn't move `latest`. Every push to `main` also publishes an `edge` image.
+**Fix release:** merge the fix into `develop` as usual, then bring it to `main` and tag the next patch:
+
+```sh
+git switch -c fix/export-timeout origin/main
+git cherry-pick <commit>
+git push -u origin fix/export-timeout     # open a pull request into main and merge it
+git switch main && git pull
+git tag v2026.12.1
+git push origin v2026.12.1
+```
+
+If a fix is still needed after the month has changed, it's released as a patch of the latest monthly release. Only the latest monthly release gets fixes.
 
 ## License
 

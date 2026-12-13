@@ -10,4 +10,6 @@ We'll acknowledge the report within a few days, keep you updated while we work o
 
 ## Supported versions
 
-Security fixes go into the latest release. Run the newest image (`docker compose pull && docker compose up -d`) to stay covered.
+Nookling releases monthly, with versions such as `2026.12.0`. Security fixes come out as patch releases of the latest monthly release (`2026.12.1`, and so on) as soon as they're ready. Older months don't get fixes.
+
+To stay covered, run the `latest` tag or the current month's tag (such as `2026.12`), and pull regularly with `docker compose pull && docker compose up -d`.

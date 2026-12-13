@@ -23,8 +23,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: The image tag you run, or the commit if you build from source.
-      placeholder: "1.2.0"
+      description: The release you run (shown in the image tag), `edge`, or the commit if you build from source.
+      placeholder: "2026.12.0"
     validations:
       required: true
   - type: dropdown

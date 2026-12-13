@@ -4,7 +4,7 @@ Thanks for helping out. Bug reports, ideas, docs fixes and code are all welcome.
 
 ## Before you start
 
-- **Bugs:** search the [issues](https://github.com/cottage-host/nookling/issues) first. If it's new, open one with steps to reproduce, what you expected, and your Nookling version (shown in **Settings**, or the image tag you run).
+- **Bugs:** search the [issues](https://github.com/cottage-host/nookling/issues) first. If it's new, open one with steps to reproduce, what you expected, and the Nookling version you run (the image tag, such as `2026.12.0` or `edge`).
 - **Features:** open an issue or a discussion before writing a large change, so we can agree on the approach. Small fixes can go straight to a pull request.
 - **Security issues:** don't open a public issue. See [SECURITY.md](SECURITY.md).
 
@@ -27,7 +27,7 @@ The [README](README.md#develop) describes the layout of the repository.
 
 ## Making a change
 
-1. Fork the repository and create a branch from `main`.
+1. Fork the repository and create a branch from `develop`. Pull requests target `develop`, which is the default branch. `main` only holds released code.
 2. Keep the change focused. Unrelated cleanups are easier to review as separate pull requests.
 3. If you change `apps/server/src/db/schema.ts`, run `pnpm db:generate` and commit the new migration in `apps/server/drizzle`.
 4. Check that everything passes:
@@ -39,7 +39,9 @@ The [README](README.md#develop) describes the layout of the repository.
    ```
 
 5. Check UI changes in light and dark themes and at phone width (about 390px). The admin, portal and messenger all need to work on phones.
-6. Open a pull request that explains what changed and why. Add screenshots for UI changes.
+6. Open a pull request into `develop` that explains what changed and why. Add screenshots for UI changes.
+
+Bug and security fixes also go into `develop`. Maintainers then bring them to `main` and release them as a patch, usually within days. Features ship in the next monthly release. See [Releases](README.md#releases).
 
 ## Style
 
