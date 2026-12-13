@@ -11,9 +11,14 @@
 
 <p align="center">
   <a href="https://nookling.cottage.host">Website</a> ·
+  <a href="https://nookling.cottage.host/docs">Docs</a> ·
   <a href="#run-it">Run it</a> ·
   <a href="#develop">Develop</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
+  <a href="https://cottage.host/deploy/nookling"><img src="https://cottage.host/badge.svg" alt="Deploy on Cottage"></a>
 </p>
 
 <p align="center">
@@ -23,7 +28,7 @@
   </picture>
 </p>
 
-Nookling is an open-source alternative to Intercom and Featurebase.
+Nookling is an open-source alternative to Intercom and Featurebase. The [documentation](https://nookling.cottage.host/docs) covers setup, configuration, the messenger, email and the API in full.
 
 | Module | What it does | Similar to |
 | --- | --- | --- |
@@ -37,7 +42,11 @@ Nookling is an open-source alternative to Intercom and Featurebase.
 
 ## Run it
 
-Nookling ships as a multi-arch image (`linux/amd64`, `linux/arm64`) at `ghcr.io/cottage-host/nookling`. You need Docker with Compose.
+The quickest way to run Nookling is a managed install on Cottage:
+
+[![Deploy on Cottage](https://cottage.host/badge.svg)](https://cottage.host/deploy/nookling)
+
+To host it yourself, Nookling ships as a multi-arch image (`linux/amd64`, `linux/arm64`) at `ghcr.io/cottage-host/nookling`. You need Docker with Compose.
 
 ```sh
 curl -O https://raw.githubusercontent.com/cottage-host/nookling/main/docker-compose.yml
@@ -46,7 +55,7 @@ curl -o .env https://raw.githubusercontent.com/cottage-host/nookling/main/.env.e
 docker compose up -d
 ```
 
-Open `APP_URL/admin` to create your workspace and owner account. The public portal is at `APP_URL/`.
+Open `APP_URL/admin` to create your workspace and owner account. The public portal is at `APP_URL/`. For a step-by-step walkthrough, see the [quickstart](https://nookling.cottage.host/docs/quickstart), and for every setting, [configuration](https://nookling.cottage.host/docs/configuration).
 
 The compose file uses the `latest` tag, which is always the newest release. To control when you move to a new monthly release, set `NOOKLING_VERSION` in `.env` to a month, such as `2026.12`. You still get that month's bug and security fixes. To upgrade, run `docker compose pull && docker compose up -d`. Migrations run on startup. See [Releases](#releases) for every tag.
 
@@ -199,9 +208,9 @@ Nookling uses calendar versioning: `YEAR.MONTH.PATCH`, such as `2026.12.0`. Ther
 
 ### Cutting a release
 
-For maintainers. Pushing a tag on `main` runs the checks, publishes the image tags above and creates a GitHub release with generated notes. A tag with a suffix, such as `v2027.1.0-rc.1`, is published as a prerelease and doesn't move `latest`.
+For maintainers. Pushing a tag on `main` runs the checks, publishes the image tags above and creates a GitHub release. Its notes list the merged pull requests, grouped by label (`breaking`, `security`, `enhancement`, `bug`, `documentation`, `dependencies`). Pull requests labelled `release` (the monthly `develop` → `main` merge) are left out, so a fix release's pull request takes its `bug` or `security` label instead. A tag with a suffix, such as `v2027.1.0-rc.1`, is published as a prerelease and doesn't move `latest`.
 
-**Monthly release:** open a pull request from `develop` to `main`, merge it with **Create a merge commit** (not squash, so the branches stay in step), then tag the merge:
+**Monthly release:** open a pull request from `develop` to `main` with the `release` label, merge it with **Create a merge commit** (not squash, so the branches stay in step), then tag the merge:
 
 ```sh
 git switch main && git pull
@@ -214,7 +223,7 @@ git push origin v2026.12.0
 ```sh
 git switch -c fix/export-timeout origin/main
 git cherry-pick <commit>
-git push -u origin fix/export-timeout     # open a pull request into main and merge it
+git push -u origin fix/export-timeout     # pull request into main, labelled bug or security
 git switch main && git pull
 git tag v2026.12.1
 git push origin v2026.12.1

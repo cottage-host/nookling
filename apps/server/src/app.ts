@@ -29,6 +29,7 @@ import { githubRoutes, issueLinkRoutes, linearRoutes } from "./routes/integratio
 import { domainsRoutes, health } from "./routes/domains.js";
 import { pushRoutes } from "./routes/push.js";
 import { ensureDomains } from "./lib/domains.js";
+import { featureOn } from "./lib/settings.js";
 
 export function createApp() {
   const app = new Hono<AppEnv>();
@@ -52,6 +53,14 @@ export function createApp() {
   app.route("/", feedbackWidget);
 
   const api = new Hono<AppEnv>();
+  // A module that's turned off answers 404 to everyone but the team, who can still reach its
+  // data (it comes back intact when the module is turned on again).
+  for (const [path, feature] of [["/help", "help"], ["/feedback", "feedback"], ["/changelog", "changelog"], ["/status", "status"]] as const) {
+    api.use(`${path}/*`, async (c, next) => {
+      if (!c.get("user") && !(await featureOn(feature))) return c.json({ error: "Not found" }, 404);
+      await next();
+    });
+  }
   api.route("/auth", auth);
   api.route("/portal/auth", portalAuth);
   api.route("/settings", settingsRoutes);

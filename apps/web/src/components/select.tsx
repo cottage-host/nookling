@@ -200,7 +200,7 @@ export function Select({
         className={cx(
           field,
           "inline-flex h-9 cursor-pointer items-center justify-between gap-2 pr-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60",
-          open && "border-brand ring-2 ring-brand/15",
+          open && "border-pine ring-2 ring-pine/15",
           className,
         )}
       >

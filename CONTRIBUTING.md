@@ -41,7 +41,7 @@ The [README](README.md#develop) describes the layout of the repository.
 5. Check UI changes in light and dark themes and at phone width (about 390px). The admin, portal and messenger all need to work on phones.
 6. Open a pull request into `develop` that explains what changed and why. Add screenshots for UI changes.
 
-Bug and security fixes also go into `develop`. Maintainers then bring them to `main` and release them as a patch, usually within days. Features ship in the next monthly release. See [Releases](README.md#releases).
+Bug and security fixes also go into `develop`. Maintainers then bring them to `main` and release them as a patch, usually within days. Features ship in the next monthly release. Maintainers label each pull request (`bug`, `enhancement`, `breaking` and so on), and the release notes are grouped by those labels. See [Releases](README.md#releases).
 
 ## Style
 

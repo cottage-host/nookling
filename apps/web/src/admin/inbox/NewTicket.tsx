@@ -18,7 +18,8 @@ import type { ConversationDetail, ConversationItem, TicketType } from "./types";
  * and team in the details sidebar.
  *
  * /admin/inbox/new-ticket?type=<id>[&contact=<id>][&linked=<conversation id>]
- * With `linked`, it makes a back-office ticket tied to that conversation (and its customer).
+ * With `linked`, it makes a back-office ticket tied to that conversation (and its customer), or a
+ * tracker with that conversation linked to it. Trackers have no customer of their own.
  */
 export function NewTicket() {
   const navigate = useNavigate();
@@ -29,8 +30,9 @@ export function NewTicket() {
   const linkedId = params.get("linked");
   const contactId = params.get("contact");
 
-  const usable = useMemo(() => (types.data ?? []).filter((t) => !t.archived && (!linkedId || t.category === "back_office")), [types.data, linkedId]);
-  const type = usable.find((t) => t.id === params.get("type")) ?? usable.find((t) => t.category === "customer") ?? usable[0];
+  const usable = useMemo(() => (types.data ?? []).filter((t) => !t.archived && (!linkedId || t.category !== "customer")), [types.data, linkedId]);
+  const wanted = params.get("kind") === "tracker" ? "tracker" : "customer";
+  const type = usable.find((t) => t.id === params.get("type")) ?? usable.find((t) => t.category === wanted) ?? usable[0];
 
   const linked = useQuery({
     queryKey: inboxKeys.conversation(linkedId ?? ""),
@@ -65,16 +67,17 @@ export function NewTicket() {
   // Attribute values belong to a type; start over when it changes.
   useEffect(() => setValues({}), [type?.id]);
 
-  const backOffice = type?.category === "back_office";
+  const tracker = type?.category === "tracker";
+  const backOffice = type?.category === "back_office" || tracker;
   const note = backOffice || mode === "note";
   const missing = missingRequired(type, values);
-  const blocker = !type ? "Create a ticket type first" : !linkedId && !to ? "Add a customer" : missing ? `Fill in “${missing.name}”` : null;
+  const blocker = !type ? "Create a ticket type first" : !linkedId && !tracker && !to ? "Add a customer" : missing ? `Fill in “${missing.name}”` : null;
 
   const create = useMutation({
     mutationFn: () =>
       api.post<{ conversation: ConversationItem }>("/inbox/tickets", {
         typeId: type!.id,
-        ...(linkedId ? { linkedConversationId: linkedId } : to!.kind === "contact" ? { contactId: to!.contact.id } : { email: to!.email }),
+        ...(tracker ? (linkedId ? { linkTo: linkedId } : {}) : linkedId ? { linkedConversationId: linkedId } : to!.kind === "contact" ? { contactId: to!.contact.id } : { email: to!.email }),
         title: title.trim() || undefined,
         attributes: values,
         body: body.trim() || undefined,
@@ -84,8 +87,8 @@ export function NewTicket() {
       }),
     onSuccess: (r) => {
       invalidate(linkedId ?? undefined);
-      toast.ok(backOffice ? "Back-office ticket created" : "Ticket created");
-      navigate(`/admin/inbox/tickets/${r.conversation.id}`);
+      toast.ok(tracker ? "Tracker created" : backOffice ? "Back-office ticket created" : "Ticket created");
+      navigate(`/admin/inbox/${tracker ? "trackers" : "tickets"}/${r.conversation.id}`);
     },
   });
   const submit = () => {
@@ -103,7 +106,7 @@ export function NewTicket() {
           navToggle={false}
           title={type ? `Create ${type.name.toLowerCase().endsWith("ticket") ? type.name : `${type.name} ticket`}` : "Create ticket"}
           icon={type ? <span aria-hidden className="text-base leading-none">{type.icon}</span> : <TicketIcon />}
-          subtitle={backOffice ? "Back-office ticket. Only your team sees it." : "Customer ticket. They can follow it in the messenger."}
+          subtitle={tracker ? "Tracker ticket. Link customer conversations to it, and they follow along." : backOffice ? "Back-office ticket. Only your team sees it." : "Customer ticket. They can follow it in the messenger."}
           actions={
             <>
               <Button variant="ghost" size="sm" onClick={cancel}>Cancel</Button>
@@ -119,8 +122,8 @@ export function NewTicket() {
               {linkedId ? (
                 linkedConv ? (
                   <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-ink/5 py-0.5 pr-3 pl-0.5 text-[13px] text-ink">
-                    <Avatar name={linkedConv.contact.displayName} src={linkedConv.contact.avatarUrl} size={20} />
-                    <span className="truncate">{linkedConv.contact.displayName}</span>
+                    <Avatar name={linkedConv.contact?.displayName} src={linkedConv.contact?.avatarUrl} size={20} />
+                    <span className="truncate">{linkedConv.contact?.displayName}</span>
                     <span className="inline-flex items-center gap-1 text-muted">
                       <Link2 className="size-3" /> #{linkedConv.conversation.number}
                     </span>
@@ -128,6 +131,8 @@ export function NewTicket() {
                 ) : (
                   <span className="text-[13px] text-muted">Loading conversation…</span>
                 )
+              ) : tracker ? (
+                <span className="text-[13px] text-muted">No customer. Link conversations from the tracker or from each conversation.</span>
               ) : to || pickingCustomer ? (
                 <div className={cx("flex h-8 items-center", !to && "w-full max-w-md rounded-full border border-line-2 px-3", !to && focusWithinRing)}>
                   <RecipientField
@@ -291,7 +296,7 @@ export function NewTicket() {
         {linkedConv && (
           <DetailSection title="Linked conversation" icon={<Link2 />}>
             <Link to={`/admin/inbox/all/${linkedConv.conversation.id}`} className="block truncate text-[13px] text-pine hover:underline">
-              #{linkedConv.conversation.number} {linkedConv.conversation.subject || linkedConv.conversation.preview || linkedConv.contact.displayName}
+              #{linkedConv.conversation.number} {linkedConv.conversation.subject || linkedConv.conversation.preview || linkedConv.contact?.displayName}
             </Link>
           </DetailSection>
         )}
@@ -319,6 +324,7 @@ function TypeSwitcher({ types, value, onChange }: { types: TicketType[]; value?:
   const groups = [
     { label: "Customer tickets", items: types.filter((t) => t.category === "customer") },
     { label: "Back-office tickets", items: types.filter((t) => t.category === "back_office") },
+    { label: "Tracker tickets", items: types.filter((t) => t.category === "tracker") },
   ].filter((g) => g.items.length);
   if (!types.length)
     return (

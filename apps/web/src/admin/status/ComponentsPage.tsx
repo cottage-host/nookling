@@ -114,7 +114,7 @@ export function ComponentsPage() {
                 <tbody key={g.name ?? "_"}>
                   {g.name && (
                     <tr>
-                      <th colSpan={6} scope="colgroup" className="h-10 border-b border-line px-2 pt-4 text-left align-bottom text-[13px] font-semibold text-ink-2">
+                      <th colSpan={6} scope="colgroup" className="h-12 border-b border-line px-2 pt-5 pb-2 text-left align-bottom text-[13px] font-semibold text-ink-2">
                         {g.name}
                       </th>
                     </tr>

@@ -20,7 +20,10 @@ export type PublicSettings = {
     name: string;
     logoUrl: string | null;
     brandColor: string;
+    /** Portal pages to show (already off when their module is off). */
     modules: { help: boolean; feedback: boolean; roadmap: boolean; changelog: boolean; status: boolean };
+    /** Modules in use; one that's off is hidden everywhere. */
+    features: { help: boolean; feedback: boolean; changelog: boolean; status: boolean };
   };
   widget: Record<string, unknown> & { color: string; portal?: "everyone" | "signed-in" | "off" };
   feedback: { allowAnonymousVoting: boolean; defaultSort: "trending" | "top" | "new" };

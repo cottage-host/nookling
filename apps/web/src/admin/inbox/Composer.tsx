@@ -47,7 +47,7 @@ export function Composer({ conversation: d, onSent }: { conversation: Conversati
   const typingState = useRef({ last: 0, idle: undefined as number | undefined, on: false });
 
   // Back-office tickets are internal: only notes.
-  const internalOnly = d.conversation.ticket?.category === "back_office";
+  const internalOnly = !d.contact || d.conversation.ticket?.category === "back_office" || d.conversation.ticket?.category === "tracker";
   const mode: Mode = internalOnly ? "note" : draft.mode;
   const quick = mode === "reply" ? draft.quick : null;
   const quickReplies = (quick ?? []).map((q) => q.trim()).filter(Boolean);
@@ -208,6 +208,7 @@ export function Composer({ conversation: d, onSent }: { conversation: Conversati
         isNote: mode === "note",
         attachments: draft.files.map(({ id, filename, contentType, size }) => ({ id, filename, contentType, size })),
         ...(quickReplies.length ? { quickReplies } : {}),
+        ...(close ? { keepClosed: true } : {}),
       });
       onSent(r.message);
       stopTyping();
@@ -226,7 +227,7 @@ export function Composer({ conversation: d, onSent }: { conversation: Conversati
 
   const note = mode === "note";
   const canSend = (!!text.trim() || draft.files.length > 0) && !sending && uploading === 0;
-  const contactCanBeEmailed = d.conversation.channel !== "email" || !!d.contact.email;
+  const contactCanBeEmailed = d.conversation.channel !== "email" || !!d.contact?.email;
 
   return (
     <div className="px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:px-5 md:pb-4">
@@ -273,7 +274,7 @@ export function Composer({ conversation: d, onSent }: { conversation: Conversati
             </button>
           ))}
           <span className="ml-auto pr-1 text-[11px] text-muted">
-            {internalOnly ? "Back-office ticket · only your team sees this" : note ? "Only your team sees notes · @ to mention" : d.conversation.channel === "email" ? `Replying by email to ${d.contact.email ?? "the customer"}` : "Replying in the messenger"}
+            {internalOnly ? `${d.conversation.ticket?.category === "tracker" ? "Tracker" : "Back-office"} ticket · only your team sees this` : note ? "Only your team sees notes · @ to mention" : d.conversation.channel === "email" ? `Replying by email to ${d.contact?.email ?? "the customer"}` : "Replying in the messenger"}
           </span>
         </div>
 

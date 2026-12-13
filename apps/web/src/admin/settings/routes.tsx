@@ -30,7 +30,7 @@ import { BackdropCanvas, BackgroundFields, backdropText, readBackdrop, type Back
 
 /* Types mirror apps/server/src/lib/settings.ts */
 type Settings = {
-  workspace: { name: string; logoUrl: string | null; brandColor: string; modules: Record<"help" | "feedback" | "roadmap" | "changelog" | "status", boolean>; timezone: string };
+  workspace: { name: string; logoUrl: string | null; brandColor: string; features: Record<"help" | "feedback" | "changelog" | "status", boolean>; modules: Record<"help" | "feedback" | "roadmap" | "changelog" | "status", boolean>; timezone: string };
   widget: {
     color: string | null; greetingTitle: string; greetingSubtitle: string; replyTime: "minutes" | "hour" | "day" | "custom"; replyTimeCustom: string;
     position: "left" | "right"; theme: "light" | "dark" | "system"; gifs: boolean; klipyAppKey: string; showHelp: boolean; showNews: boolean; showTickets: boolean; showStatus: boolean; showFeedback: boolean; askEmail: boolean; sounds: boolean; hideLauncher: boolean; portal: "everyone" | "signed-in" | "off"; allowedOrigins: string[]; showTeam: boolean; emailUnreadAfterMinutes: number;
@@ -69,7 +69,7 @@ function useSection<K extends keyof Settings>(key: K) {
 }
 
 /** Outline-button look for file inputs wrapped in a <label>. */
-const uploadLabel = "inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border border-line-2 bg-card px-4 text-sm font-medium whitespace-nowrap text-ink hover:bg-paper focus-within:ring-2 focus-within:ring-brand/15";
+const uploadLabel = "inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border border-line-2 bg-card px-4 text-sm font-medium whitespace-nowrap text-ink hover:bg-paper focus-within:ring-2 focus-within:ring-pine/15";
 
 /** Divided group of toggles inside a settings section. */
 function ToggleGroup({ children }: { children: ReactNode }) {
@@ -146,6 +146,8 @@ function GeneralSettings() {
       </SettingsPage>
     );
   const mod = (k: keyof Settings["workspace"]["modules"]) => (v: boolean) => set({ modules: { ...draft.modules, [k]: v } });
+  const feature = (k: keyof Settings["workspace"]["features"]) => (v: boolean) => set({ features: { ...draft.features, [k]: v } });
+  const f = draft.features;
   return (
     <SettingsPage title="General" actions={<SaveButton onSave={() => save.mutate(draft)} loading={save.isPending} />}>
       <SettingsSection title="Workspace" description="Shown on your portal, in the messenger and in emails.">
@@ -168,15 +170,28 @@ function GeneralSettings() {
           </div>
         </Field>
       </SettingsSection>
-      <SettingsSection title="Public portal" description="Choose which pages appear on your public portal. Turning a page off hides it from visitors; your team can still manage it.">
+      <SettingsSection
+        title="Modules"
+        description="Turn off what you don't use. A module that's off disappears from this staff app, the portal and the messenger. Nothing is deleted: turn it back on and everything is where you left it. The inbox is always on."
+      >
         <ToggleGroup>
-          <Toggle label="Feedback" description="Boards where customers post and vote on ideas." checked={draft.modules.feedback} onChange={mod("feedback")} />
-          <Toggle label="Roadmap" description="Planned, in-progress and shipped requests." checked={draft.modules.roadmap} onChange={mod("roadmap")} />
-          <Toggle label="Changelog" description="Release notes and product updates." checked={draft.modules.changelog} onChange={mod("changelog")} />
-          <Toggle label="Help center" description="Self-serve articles and guides." checked={draft.modules.help} onChange={mod("help")} />
-          <Toggle label="Status" description="Uptime and incident history." checked={draft.modules.status} onChange={mod("status")} />
+          <Toggle label="Help center" description="Articles in the portal and the messenger." checked={f.help} onChange={feature("help")} />
+          <Toggle label="Feedback" description="Idea boards, voting and the roadmap." checked={f.feedback} onChange={feature("feedback")} />
+          <Toggle label="Changelog" description="Release notes, and News in the messenger." checked={f.changelog} onChange={feature("changelog")} />
+          <Toggle label="Status" description="Status page, uptime monitors and incidents." checked={f.status} onChange={feature("status")} />
         </ToggleGroup>
       </SettingsSection>
+      {(f.help || f.feedback || f.changelog || f.status) && (
+        <SettingsSection title="Public portal" description="Choose which pages appear on your public portal. Turning a page off hides it from visitors; your team can still manage it.">
+          <ToggleGroup>
+            {f.feedback && <Toggle label="Feedback" description="Boards where customers post and vote on ideas." checked={draft.modules.feedback} onChange={mod("feedback")} />}
+            {f.feedback && <Toggle label="Roadmap" description="Planned, in-progress and shipped requests." checked={draft.modules.roadmap} onChange={mod("roadmap")} />}
+            {f.changelog && <Toggle label="Changelog" description="Release notes and product updates." checked={draft.modules.changelog} onChange={mod("changelog")} />}
+            {f.help && <Toggle label="Help center" description="Self-serve articles and guides." checked={draft.modules.help} onChange={mod("help")} />}
+            {f.status && <Toggle label="Status" description="Uptime and incident history." checked={draft.modules.status} onChange={mod("status")} />}
+          </ToggleGroup>
+        </SettingsSection>
+      )}
     </SettingsPage>
   );
 }
@@ -185,6 +200,11 @@ function GeneralSettings() {
 
 function MessengerSettings() {
   const { q, draft, set, save } = useSection("widget");
+  // Modules that are off (Settings → General) don't appear in the messenger, whatever is set here.
+  const f = q.data?.settings.workspace.features;
+  const shown = draft && f
+    ? { ...draft, showHelp: draft.showHelp && f.help, showNews: draft.showNews && f.changelog, showFeedback: draft.showFeedback && f.feedback, showStatus: draft.showStatus && f.status }
+    : draft;
   const identity = useSection("identity");
   const qc = useQueryClient();
   const [origins, setOrigins] = useState<string | null>(null);
@@ -207,7 +227,7 @@ function MessengerSettings() {
     <SettingsPage
       title="Messenger"
       subtitle="The chat widget on your website and app."
-      aside={<MessengerPreview widget={draft} workspace={q.data.settings.workspace} />}
+      aside={<MessengerPreview widget={shown ?? draft} workspace={q.data.settings.workspace} />}
       actions={<SaveButton onSave={() => save.mutate({ ...draft, allowedOrigins: origins !== null ? origins.split(/\s+/).filter(Boolean) : draft.allowedOrigins })} loading={save.isPending} />}
     >
       <SettingsSection title="Install" description="Paste this before </body> on every page where the messenger should appear." layout="stack">
@@ -269,18 +289,18 @@ function MessengerSettings() {
         </Field>
         <ToggleGroup>
           <Toggle label="Show your team" description="Agent avatars in the messenger header." checked={draft.showTeam} onChange={(v) => set({ showTeam: v })} />
-          <Toggle label="Help center in the messenger" checked={draft.showHelp} onChange={(v) => set({ showHelp: v })} />
-          <Toggle label="News in the messenger" description="Latest changelog entries." checked={draft.showNews} onChange={(v) => set({ showNews: v })} />
+          {f?.help !== false && <Toggle label="Help center in the messenger" checked={draft.showHelp} onChange={(v) => set({ showHelp: v })} />}
+          {f?.changelog !== false && <Toggle label="News in the messenger" description="Latest changelog entries." checked={draft.showNews} onChange={(v) => set({ showNews: v })} />}
           <Toggle label="Tickets in the messenger" description="A Tickets tab where visitors follow their tickets, and a card to create one. Needs a customer ticket type." checked={draft.showTickets} onChange={(v) => set({ showTickets: v })} />
-          <Toggle label="Feature requests in the messenger" description="Trending posts from your feedback boards, with voting." checked={draft.showFeedback} onChange={(v) => set({ showFeedback: v })} />
-          <Toggle label="Status in the messenger" description="Your status page on the home screen, and a heads-up during an incident before someone starts a conversation." checked={draft.showStatus} onChange={(v) => set({ showStatus: v })} />
+          {f?.feedback !== false && <Toggle label="Feature requests in the messenger" description="Trending posts from your feedback boards, with voting." checked={draft.showFeedback} onChange={(v) => set({ showFeedback: v })} />}
+          {f?.status !== false && <Toggle label="Status in the messenger" description="Your status page on the home screen, and a heads-up during an incident before someone starts a conversation." checked={draft.showStatus} onChange={(v) => set({ showStatus: v })} />}
           <Toggle label="Ask visitors for their email" description="So they can get replies by email after they leave." checked={draft.askEmail} onChange={(v) => set({ askEmail: v })} />
           <Toggle label="GIFs" description="Let visitors search and send GIFs, powered by KLIPY." checked={draft.gifs} onChange={(v) => set({ gifs: v })} />
           <Toggle label="Notification sounds" checked={draft.sounds} onChange={(v) => set({ sounds: v })} />
           <Toggle label="Hide the launcher" description="Open the messenger only from your own button with Nookling('show')." checked={draft.hideLauncher} onChange={(v) => set({ hideLauncher: v })} />
         </ToggleGroup>
         {draft.gifs && (
-          <Field label="KLIPY app key" hint={<>Create a free key at <a href="https://partner.klipy.com/" target="_blank" rel="noreferrer" className="text-brand underline">partner.klipy.com</a>. Visitors' browsers search KLIPY with it directly, as KLIPY requires, so it isn't secret.</>}>
+          <Field label="KLIPY app key" hint={<>Create a free key at <a href="https://partner.klipy.com/" target="_blank" rel="noreferrer" className="text-pine underline">partner.klipy.com</a>. Visitors' browsers search KLIPY with it directly, as KLIPY requires, so it isn't secret.</>}>
             <Input value={draft.klipyAppKey} onChange={(e) => set({ klipyAppKey: e.target.value.trim() })} placeholder="Your app key" className="font-mono text-[13px]" />
           </Field>
         )}

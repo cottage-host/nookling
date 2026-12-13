@@ -20,10 +20,13 @@ export function mountWs(app: Hono<AppEnv>, upgradeWebSocket: UpgradeWebSocket) {
   app.get(
     "/ws",
     upgradeWebSocket(async (c) => {
-      const user = c.get("user");
-      let contactId = c.get("contact")?.id ?? null;
+      // A contact token means this is the messenger, even when the browser also sends a teammate's
+      // session cookie (staff signed in to the admin on the same site): it must only get that
+      // contact's events, never the team feed.
       const qt = c.req.query("token");
-      if (qt) contactId = contactIdFromToken(qt) ?? contactId;
+      const tokenContactId = qt ? contactIdFromToken(qt) : null;
+      const user = tokenContactId ? undefined : c.get("user");
+      const contactId = tokenContactId ?? c.get("contact")?.id ?? null;
       const unsubs = new Map<string, () => void>();
       const conn = {}; // identity of this socket for on-screen tracking
       let ws: WSContext | null = null;

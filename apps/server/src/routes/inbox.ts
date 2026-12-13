@@ -6,9 +6,17 @@ import { type AppEnv, type User, publicUser, requireUser } from "../lib/auth.js"
 import { badRequest, notFound } from "../lib/errors.js";
 import { publish } from "../lib/realtime.js";
 import { excerpt } from "../lib/markdown.js";
-import { TICKET_STATES, addMessage, createConversation, messageDTOs, markReadByAgent, updateConversation, type Conversation } from "../services/conversations.js";
+import { TICKET_STATES, addMessage, createConversation, isInternalTicket, isTracker, messageDTOs, markReadByAgent, updateConversation, type Conversation } from "../services/conversations.js";
 import {
   attributeDefSchema,
+  linkToTracker,
+  linkedToTracker,
+  normalizeStates,
+  replyToLinked,
+  setLinkedTicketsState,
+  statesSchema,
+  trackersFor,
+  unlinkFromTracker,
   convertToTicket,
   createTicket,
   getUsableType,
@@ -69,7 +77,7 @@ async function getConversation(id: string) {
 /* ───────────── List + counts ───────────── */
 
 const listQuery = z.object({
-  view: z.enum(["mine", "unassigned", "all", "mentions", "tickets", "my-tickets", "created", "spam", "team"]).default("all"),
+  view: z.enum(["mine", "unassigned", "all", "mentions", "tickets", "my-tickets", "trackers", "created", "spam", "team"]).default("all"),
   /** Team inbox id (view=team). */
   team: z.string().optional(),
   status: z.enum(["open", "snoozed", "closed"]).default("open"),
@@ -88,7 +96,7 @@ const listQuery = z.object({
 inbox.get("/conversations", async (c) => {
   const user = c.get("user")!;
   const p = listQuery.parse(c.req.query());
-  const ticketView = p.view === "tickets" || p.view === "my-tickets";
+  const ticketView = p.view === "tickets" || p.view === "my-tickets" || p.view === "trackers";
   // Ticket views are organised by ticket state rather than open/snoozed/closed; Spam shows every spam conversation.
   const conds: SQL[] = p.view === "spam" ? [eq(C.spam, true)] : [eq(C.spam, false), ticketView ? isNotNull(C.ticketTypeId) : eq(C.status, p.status)];
   if (p.view === "created") conds.push(eq(C.createdByUserId, user.id));
@@ -98,6 +106,7 @@ inbox.get("/conversations", async (c) => {
   }
   if (ticketView && p.state) conds.push(eq(C.ticketState, p.state));
   if (p.view === "my-tickets") conds.push(eq(C.assigneeId, user.id));
+  if (p.view === "trackers") conds.push(eq(C.ticketCategory, "tracker"));
   if (p.ticketType) conds.push(eq(C.ticketTypeId, p.ticketType));
   if (p.view === "mine") conds.push(eq(C.assigneeId, user.id));
   if (p.view === "unassigned") conds.push(isNull(C.assigneeId));
@@ -144,7 +153,8 @@ inbox.get("/conversations", async (c) => {
       assignee: { id: schema.users.id, name: schema.users.name, avatarUrl: schema.users.avatarUrl },
     })
     .from(C)
-    .innerJoin(schema.contacts, eq(schema.contacts.id, C.contactId))
+    // Left join: tracker tickets have no contact.
+    .leftJoin(schema.contacts, eq(schema.contacts.id, C.contactId))
     .leftJoin(schema.users, eq(schema.users.id, C.assigneeId))
     .where(and(...conds))
     .orderBy(...order)
@@ -157,7 +167,7 @@ inbox.get("/conversations", async (c) => {
     conversations: page.map((r) => ({
       ...listItem(r.conv, types),
       unread: Boolean(r.unread),
-      contact: { ...r.contact, displayName: contactDisplayName(r.contact) },
+      contact: r.contact?.id ? { ...r.contact, displayName: contactDisplayName(r.contact) } : null,
       assignee: r.assignee?.id ? r.assignee : null,
       tags: tags.get(r.conv.id) ?? [],
     })),
@@ -206,7 +216,12 @@ inbox.get("/counts", async (c) => {
     .where(and(eq(C.status, "open"), eq(C.spam, false), isNotNull(C.teamAssigneeId)))
     .groupBy(C.teamAssigneeId);
   const ticketRows = await db
-    .select({ state: C.ticketState, mine: sql<number>`count(*) filter (where ${C.assigneeId} = ${user.id})::int`, n: sql<number>`count(*)::int` })
+    .select({
+      state: C.ticketState,
+      mine: sql<number>`count(*) filter (where ${C.assigneeId} = ${user.id})::int`,
+      trackers: sql<number>`count(*) filter (where ${C.ticketCategory} = 'tracker')::int`,
+      n: sql<number>`count(*)::int`,
+    })
     .from(C)
     .where(and(isNotNull(C.ticketTypeId), eq(C.spam, false)))
     .groupBy(C.ticketState);
@@ -214,6 +229,7 @@ inbox.get("/counts", async (c) => {
   const tickets = {
     all: unresolved.reduce((a, r) => a + r.n, 0),
     mine: unresolved.reduce((a, r) => a + r.mine, 0),
+    trackers: unresolved.reduce((a, r) => a + r.trackers, 0),
     states: Object.fromEntries(ticketRows.map((r) => [r.state ?? "submitted", r.n])),
   };
   const tagRows = await db
@@ -261,21 +277,30 @@ async function threadMessages(conversationId: string) {
 
 inbox.get("/conversations/:id", async (c) => {
   const conv = await getConversation(c.req.param("id"));
-  const [contact, messages, tags, others, assignee] = await Promise.all([
-    db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) }),
+  const [contact, messages, tags, others, assignee, trackerLinked, trackers] = await Promise.all([
+    conv.contactId ? db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) }) : undefined,
     threadMessages(conv.id),
     tagsFor([conv.id]),
-    db
-      .select()
-      .from(C)
-      .where(and(eq(C.contactId, conv.contactId), ne(C.id, conv.id)))
-      .orderBy(desc(C.lastMessageAt))
-      .limit(10),
+    conv.contactId
+      ? db
+          .select()
+          .from(C)
+          .where(and(eq(C.contactId, conv.contactId), ne(C.id, conv.id)))
+          .orderBy(desc(C.lastMessageAt))
+          .limit(10)
+      : [],
     conv.assigneeId ? db.query.users.findFirst({ where: eq(schema.users.id, conv.assigneeId) }) : undefined,
+    isTracker(conv) ? linkedToTracker(conv.id) : [],
+    isTracker(conv) ? [] : trackersFor(conv.id),
   ]);
   const team = conv.teamAssigneeId ? await db.query.teams.findFirst({ where: eq(schema.teams.id, conv.teamAssigneeId) }) : undefined;
-  if (!contact) throw notFound("Contact not found");
-  const { passwordHash: _pw, ...safeContact } = contact;
+  if (conv.contactId && !contact) throw notFound("Contact not found");
+  const safeContact = contact ? (({ passwordHash: _pw, ...rest }) => rest)(contact) : null;
+  // A tracker lists who it affects, with names.
+  const linkedContacts = trackerLinked.length
+    ? await db.select().from(schema.contacts).where(inArray(schema.contacts.id, trackerLinked.flatMap((r) => (r.contactId ? [r.contactId] : []))))
+    : [];
+  const contactById = new Map(linkedContacts.map((x) => [x.id, x]));
   // Back-office tickets link to a customer conversation; show the link both ways.
   const linkedIds = [conv.linkedConversationId].filter(Boolean) as string[];
   const linkedRows = await db
@@ -284,14 +309,21 @@ inbox.get("/conversations/:id", async (c) => {
     .where(or(linkedIds.length ? inArray(C.id, linkedIds) : sql`false`, eq(C.linkedConversationId, conv.id)))
     .orderBy(desc(C.createdAt))
     .limit(20);
-  const types = await ticketTypesById([conv.ticketTypeId, ...others.map((o) => o.ticketTypeId), ...linkedRows.map((o) => o.ticketTypeId)]);
+  const types = await ticketTypesById([conv.ticketTypeId, ...others.map((o) => o.ticketTypeId), ...linkedRows.map((o) => o.ticketTypeId), ...trackerLinked.map((o) => o.ticketTypeId), ...trackers.map((o) => o.ticketTypeId)]);
   const ticketType = conv.ticketTypeId ? types.get(conv.ticketTypeId) : undefined;
   return c.json({
     ticketType: ticketType ? ticketTypeDTO(ticketType) : null,
     linkedConversation: linkedRows.find((r) => r.id === conv.linkedConversationId) ? listItem(linkedRows.find((r) => r.id === conv.linkedConversationId)!, types) : null,
     linkedTickets: linkedRows.filter((r) => r.linkedConversationId === conv.id).map((r) => listItem(r, types)),
     conversation: { ...listItem(conv, types), contactLastReadAt: conv.contactLastReadAt, agentLastReadAt: conv.agentLastReadAt, firstResponseAt: conv.firstResponseAt, rating: conv.rating, ratingRemark: conv.ratingRemark },
-    contact: { ...safeContact, displayName: contactDisplayName(contact) },
+    contact: safeContact && contact ? { ...safeContact, displayName: contactDisplayName(contact) } : null,
+    /** Tracker tickets: the conversations and customer tickets linked to it. */
+    trackerLinks: trackerLinked.map((r) => {
+      const ct = r.contactId ? contactById.get(r.contactId) : undefined;
+      return { ...listItem(r, types), contact: ct ? { id: ct.id, displayName: contactDisplayName(ct), avatarUrl: ct.avatarUrl, email: ct.email } : null };
+    }),
+    /** Other conversations: the trackers it's linked to. */
+    trackers: trackers.map((r) => listItem(r, types)),
     assignee: assignee ? publicUser(assignee) : null,
     team: team ? { id: team.id, name: team.name, icon: team.icon } : null,
     messages,
@@ -358,6 +390,8 @@ inbox.post("/conversations/:id/messages", async (c) => {
       isNote: z.boolean().default(false),
       attachments: z.array(attachmentSchema).max(10).default([]),
       quickReplies: z.array(z.string().trim().min(1).max(60)).max(4, "Add up to 4 reply buttons").optional(),
+      /** "Send and close": the client closes it next, so don't reopen a closed conversation first. */
+      keepClosed: z.boolean().default(false),
     })
     .parse(await c.req.json());
   if (!body.body.trim() && !body.attachments.length) throw badRequest("Write a message or attach a file");
@@ -370,6 +404,7 @@ inbox.post("/conversations/:id/messages", async (c) => {
     isNote: body.isNote,
     attachments: body.attachments,
     quickReplies: body.quickReplies ? [...new Set(body.quickReplies)] : null,
+    keepClosed: body.keepClosed,
   });
 
   // @mentions in notes: notify the mentioned teammates.
@@ -617,17 +652,21 @@ inbox.post("/tickets", async (c) => {
       note: z.boolean().optional(),
       assigneeId: z.string().nullable().optional(),
       teamId: z.string().nullable().optional(),
+      /** New tracker: link this conversation to it straight away. */
+      linkTo: z.string().optional(),
     })
     .parse(await c.req.json());
   const type = await getUsableType(body.typeId);
   if (body.assigneeId && !(await db.query.users.findFirst({ where: eq(schema.users.id, body.assigneeId) }))) throw badRequest("That teammate doesn't exist");
   if (body.teamId && !(await db.query.teams.findFirst({ where: eq(schema.teams.id, body.teamId) }))) throw badRequest("That team doesn't exist");
-  let contactId: string;
+  let contactId: string | null;
   let linked: Conversation | undefined;
-  if (body.linkedConversationId) {
+  if (type.category === "tracker") {
+    contactId = null;
+  } else if (body.linkedConversationId) {
     linked = await getConversation(body.linkedConversationId);
     if (type.category !== "back_office") throw badRequest("Only back-office tickets can be linked to a conversation");
-    if (linked.ticketCategory === "back_office") throw badRequest("Link back-office tickets to a customer conversation");
+    if (isInternalTicket(linked) || !linked.contactId) throw badRequest("Link back-office tickets to a customer conversation");
     contactId = linked.contactId;
   } else if (body.contactId) {
     const ct = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, body.contactId) });
@@ -636,6 +675,7 @@ inbox.post("/tickets", async (c) => {
   } else if (body.email) {
     contactId = (await findOrCreateContactByEmail(body.email, body.name)).id;
   } else throw badRequest("Choose who the ticket is for");
+  if (body.linkTo && type.category !== "tracker") throw badRequest("Only tracker tickets can be linked like that");
   const conv = await createTicket({
     type,
     contactId,
@@ -649,8 +689,64 @@ inbox.post("/tickets", async (c) => {
     assigneeId: body.assigneeId,
     teamAssigneeId: body.teamId ?? null,
   });
+  if (body.linkTo) await linkToTracker(conv.id, body.linkTo, user.id);
   publish("team", { type: "conversation.updated", conversation: conv });
   return c.json({ conversation: listItem(conv, new Map([[type.id, type]])) }, 201);
+});
+
+/* ───────────── Trackers ───────────── */
+
+/** Open trackers to link to, newest first, optionally matching a search. */
+inbox.get("/trackers", async (c) => {
+  const q = c.req.query("q")?.trim();
+  const conds: SQL[] = [eq(C.ticketCategory, "tracker"), eq(C.spam, false)];
+  if (q) {
+    const num = /^#?(\d{1,9})$/.exec(q);
+    conds.push(or(ilike(C.ticketTitle, `%${escapeLike(q)}%`), num ? eq(C.number, Number(num[1])) : sql`false`)!);
+  }
+  const rows = await db
+    .select({ conv: C, linked: sql<number>`(select count(*)::int from ${schema.trackerLinks} tl where tl.tracker_id = ${CONV_ID})` })
+    .from(C)
+    .where(and(...conds))
+    .orderBy(sql`case ${C.ticketState} when 'resolved' then 1 else 0 end`, desc(C.createdAt))
+    .limit(30);
+  const types = await ticketTypesById(rows.map((r) => r.conv.ticketTypeId));
+  return c.json({ trackers: rows.map((r) => ({ ...listItem(r.conv, types), linkedCount: r.linked })) });
+});
+
+/** Link this conversation to a tracker. */
+inbox.post("/conversations/:id/trackers", async (c) => {
+  const conv = await getConversation(c.req.param("id"));
+  const body = z.object({ trackerId: z.string() }).parse(await c.req.json());
+  await linkToTracker(body.trackerId, conv.id, c.get("user")!.id);
+  return c.json({ ok: true });
+});
+
+inbox.delete("/conversations/:id/trackers/:trackerId", async (c) => {
+  await unlinkFromTracker(c.req.param("trackerId"), c.req.param("id"), c.get("user")!.id);
+  return c.json({ ok: true });
+});
+
+async function getTracker(id: string) {
+  const conv = await getConversation(id);
+  if (!isTracker(conv)) throw badRequest("This isn't a tracker ticket");
+  return conv;
+}
+
+/** Move every linked customer ticket to a state, e.g. Resolved once the bug is fixed. */
+inbox.post("/trackers/:id/linked/state", async (c) => {
+  const tracker = await getTracker(c.req.param("id"));
+  const body = z.object({ state: z.enum(TICKET_STATES) }).parse(await c.req.json());
+  const moved = await setLinkedTicketsState(tracker.id, body.state, c.get("user")!.id);
+  return c.json({ moved });
+});
+
+/** Reply to every customer linked to the tracker, each in their own conversation. */
+inbox.post("/trackers/:id/linked/reply", async (c) => {
+  const tracker = await getTracker(c.req.param("id"));
+  const body = z.object({ body: z.string().trim().min(1, "Write a reply").max(50_000), close: z.boolean().default(false) }).parse(await c.req.json());
+  const sent = await replyToLinked(tracker.id, body.body, c.get("user")!.id, { close: body.close });
+  return c.json({ sent });
 });
 
 /** Change ticket state / title / attributes. State changes post an event (and notify customers on customer tickets). */
@@ -680,9 +776,10 @@ const ticketTypeSchema = z.object({
   name: z.string().trim().min(1, "Give the ticket type a name").max(80),
   icon: z.string().trim().min(1).max(16).default("🎫"),
   description: z.string().trim().max(500).nullish(),
-  category: z.enum(["customer", "back_office"]).default("customer"),
+  category: z.enum(["customer", "back_office", "tracker"]).default("customer"),
   customerCanCreate: z.boolean().default(false),
   attributes: z.array(attributeDefSchema).max(40).default([]),
+  states: statesSchema.nullish(),
   archived: z.boolean().optional(),
 });
 
@@ -707,6 +804,7 @@ inbox.post("/ticket-types", async (c) => {
       description: body.description ?? null,
       customerCanCreate: body.category === "customer" && body.customerCanCreate,
       attributes: normalizeAttributeDefs(body.attributes),
+      states: normalizeStates(body.states),
       position: n,
     })
     .returning();
@@ -722,14 +820,15 @@ inbox.patch("/ticket-types/:id", async (c) => {
       name: z.string().trim().min(1, "Give the ticket type a name").max(80),
       icon: z.string().trim().min(1).max(16),
       description: z.string().trim().max(500).nullable(),
-      category: z.enum(["customer", "back_office"]),
+      category: z.enum(["customer", "back_office", "tracker"]),
       customerCanCreate: z.boolean(),
       attributes: z.array(attributeDefSchema).max(40),
+      states: statesSchema.nullable(),
       archived: z.boolean(),
     })
     .partial()
     .parse(await c.req.json());
-  const { attributes, ...rest } = body;
+  const { attributes, states, ...rest } = body;
   const category = body.category ?? current.category;
   if (body.category && body.category !== current.category) {
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(C).where(eq(C.ticketTypeId, current.id));
@@ -740,6 +839,7 @@ inbox.patch("/ticket-types/:id", async (c) => {
     .set({
       ...rest,
       ...(attributes ? { attributes: normalizeAttributeDefs(attributes) } : {}),
+      ...(states !== undefined ? { states: normalizeStates(states) } : {}),
       customerCanCreate: category === "customer" && (body.customerCanCreate ?? current.customerCanCreate),
     })
     .where(eq(schema.ticketTypes.id, current.id))

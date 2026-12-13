@@ -22,7 +22,7 @@ import {
   ShieldCheck,
   Tag as TagIcon,
   Ticket,
-  TicketCheck,
+  Bug, TicketCheck,
   TicketPlus,
   UserCircle2,
   UserPlus,
@@ -80,10 +80,11 @@ const SORTS: { id: Sort; label: string }[] = [
 const TICKET_VIEWS: { id: View; label: string; icon: typeof InboxIcon }[] = [
   { id: "tickets", label: "All tickets", icon: Ticket },
   { id: "my-tickets", label: "Your tickets", icon: TicketCheck },
+  { id: "trackers", label: "Trackers", icon: Bug },
 ];
 const SPAM_VIEW: { id: View; label: string; icon: typeof InboxIcon } = { id: "spam", label: "Spam", icon: ShieldAlert };
 const ALL_VIEWS = [...VIEWS, ...TICKET_VIEWS, SPAM_VIEW];
-export const isTicketView = (v: View) => v === "tickets" || v === "my-tickets";
+export const isTicketView = (v: View) => v === "tickets" || v === "my-tickets" || v === "trackers";
 
 const isView = (v: string | undefined): v is View => !!v && (v === "team" || ALL_VIEWS.some((x) => x.id === v));
 
@@ -270,7 +271,7 @@ function InboxNav() {
             active={p.view === id && !p.state}
             icon={<Icon />}
             label={label}
-            count={(id === "tickets" ? n?.tickets.all : n?.tickets.mine) ?? null}
+            count={(id === "tickets" ? n?.tickets.all : id === "trackers" ? n?.tickets.trackers || null : n?.tickets.mine) ?? null}
           />
         ))}
         {TICKET_STATES.map((s) => (
@@ -336,6 +337,7 @@ function TicketTypeChoices({ onPick, onManage }: { onPick: (typeId: string) => v
   const groups = [
     { label: "Customer tickets", items: usable.filter((t) => t.category === "customer") },
     { label: "Back-office tickets", items: usable.filter((t) => t.category === "back_office") },
+    { label: "Tracker tickets", items: usable.filter((t) => t.category === "tracker") },
   ].filter((g) => g.items.length);
   return (
     <>
@@ -705,16 +707,20 @@ function Row({ c, active, checked, selecting, onCheck }: { c: ListItem; active: 
     <li id={`conv-${c.id}`} className={cx("group relative rounded-xl", active ? "bg-pine-wash" : checked ? "bg-brass-wash/60" : "hover:bg-ink/[0.03]")}>
       <div className="absolute top-3 left-3 z-10">
         <label className={cx("flex size-8 cursor-pointer items-center justify-center rounded-full bg-card", checked || selecting ? "flex" : "hidden group-hover:flex")}>
-          <span className="sr-only">Select conversation with {c.contact.displayName}</span>
+          <span className="sr-only">{c.contact ? `Select conversation with ${c.contact.displayName}` : `Select ${c.ticket?.title ?? "tracker"}`}</span>
           <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} className="size-4 accent-[var(--color-pine)]" />
         </label>
       </div>
       <Link to={{ pathname: `/admin/inbox/${p.view}/${c.id}`, search: location.search }} className="flex gap-3 rounded-xl px-3 py-3 focus-visible:outline-offset-[-2px]">
-        <Avatar name={c.contact.displayName} src={c.contact.avatarUrl} size={32} />
+        {c.contact ? (
+          <Avatar name={c.contact.displayName} src={c.contact.avatarUrl} size={32} />
+        ) : (
+          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.06] text-base">{c.ticket?.type?.icon ?? "🎫"}</span>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className={cx("truncate text-sm", unread ? "font-semibold text-ink" : "font-medium text-ink-2")}>{c.contact.displayName}</span>
-            <ChannelIcon className="size-3.5 shrink-0 text-faint" aria-label={c.channel === "email" ? "Email" : "Chat"} />
+            <span className={cx("truncate text-sm", unread ? "font-semibold text-ink" : "font-medium text-ink-2")}>{c.contact?.displayName ?? `${c.ticket?.type?.name ?? "Tracker"} tracker`}</span>
+            {c.contact && <ChannelIcon className="size-3.5 shrink-0 text-faint" aria-label={c.channel === "email" ? "Email" : "Chat"} />}
             {c.priority && <Flag className="size-3.5 shrink-0 fill-brass text-brass" aria-label="Priority" />}
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted tabular-nums">
               {short(c.lastMessageAt)}
@@ -726,7 +732,7 @@ function Row({ c, active, checked, selecting, onCheck }: { c: ListItem; active: 
               {c.ticket && (
                 <span className="shrink-0 leading-none" title={c.ticket.type?.name}>
                   <span aria-hidden>{c.ticket.type?.icon ?? "🎫"}</span>
-                  <span className="sr-only">{c.ticket.category === "back_office" ? "Back-office ticket:" : "Ticket:"}</span>
+                  <span className="sr-only">{c.ticket.category === "back_office" ? "Back-office ticket:" : c.ticket.category === "tracker" ? "Tracker ticket:" : "Ticket:"}</span>
                 </span>
               )}
               <span className="truncate">{title}</span>

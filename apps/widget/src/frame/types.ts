@@ -53,6 +53,8 @@ export type TicketInfo = {
   title: string;
   state: TicketState;
   stateLabel: string;
+  /** Older servers leave this out. */
+  stateLabels?: Partial<Record<TicketState, string>>;
   type: { id: string; name: string; icon: string } | null;
   attributes: { id: string; name: string; type: TicketField["type"]; value: unknown }[];
   createdAt: string;

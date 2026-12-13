@@ -1,19 +1,25 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db, schema } from "../db/index.js";
-import type { TicketAttributeDef } from "../db/schema.js";
+import type { TicketAttributeDef, TicketStateLabel } from "../db/schema.js";
 import { badRequest } from "../lib/errors.js";
 import { getSetting } from "../lib/settings.js";
 import { newMessageId, queueEmail } from "./email.js";
 import { brandName, threadHeaders, threadIds } from "./email/outbound.js";
 import { mailboxForConversation } from "./email/mailboxes.js";
+import { publish } from "../lib/realtime.js";
+import { contactDisplayName } from "./contacts.js";
 import {
-  TICKET_STATE_LABELS,
+  TICKET_STATES,
   addMessage,
   createConversation,
   isCustomerTicket,
+  isInternalTicket,
+  isTracker,
   onConversationUpdated,
+  stateLabel,
+  updateConversation,
   type Conversation,
   type TicketState,
 } from "./conversations.js";
@@ -28,9 +34,32 @@ import { emitTicketCreated } from "./webhooks/events.js";
  *  - back-office tickets are internal: every message is a note and nothing is
  *    ever published or emailed to the contact. They may link to the customer
  *    conversation they were opened from.
+ *  - tracker tickets are internal too, and have no contact: one issue (a bug, an
+ *    outage) linked to every conversation and customer ticket it affects. When a
+ *    tracker changes state, each linked thread gets a note, and the team can move
+ *    the linked customer tickets along or reply to all of those customers at once.
  */
 
 export type TicketType = typeof schema.ticketTypes.$inferSelect;
+
+const stateLabelSchema = z.object({
+  label: z.string().trim().max(40).default(""),
+  customerLabel: z.string().trim().max(40).default(""),
+  notify: z.boolean().default(true),
+});
+export const statesSchema = z.partialRecord(z.enum(TICKET_STATES), stateLabelSchema);
+
+/** Keep only wording that differs from the defaults' emptiness: blank labels fall back to the defaults. */
+export function normalizeStates(states: z.infer<typeof statesSchema> | null | undefined) {
+  if (!states) return null;
+  const out: Partial<Record<TicketState, TicketStateLabel>> = {};
+  for (const k of TICKET_STATES) if (states[k]) out[k] = states[k]!;
+  return out;
+}
+
+/** Every state's wording on a type, defaults filled in (for the settings page and the inbox). */
+export const statesDTO = (t: Pick<TicketType, "states"> | undefined) =>
+  Object.fromEntries(TICKET_STATES.map((k) => [k, stateLabel(t, k)])) as Record<TicketState, TicketStateLabel>;
 
 export const attributeDefSchema = z.object({
   id: z.string().min(1).max(40).optional(),
@@ -138,6 +167,7 @@ export const ticketTypeDTO = (t: TicketType) => ({
   category: t.category,
   customerCanCreate: t.customerCanCreate,
   attributes: t.attributes,
+  states: statesDTO(t),
   archived: t.archived,
   position: t.position,
 });
@@ -168,6 +198,7 @@ export function ticketDTO(conv: Conversation, type: TicketType | undefined) {
     type: type ? { id: type.id, name: type.name, icon: type.icon, category: type.category } : null,
     category: conv.ticketCategory ?? "customer",
     state: (conv.ticketState ?? "submitted") as TicketState,
+    stateLabel: stateLabel(type, (conv.ticketState ?? "submitted") as TicketState).label,
     title: conv.ticketTitle ?? type?.name ?? "Ticket",
     attributes: conv.ticketAttributes ?? {},
     createdAt: conv.ticketCreatedAt ?? conv.createdAt,
@@ -184,7 +215,9 @@ export function publicTicketDTO(conv: Conversation, type: TicketType | undefined
     number: conv.number,
     title: conv.ticketTitle ?? type?.name ?? "Ticket",
     state,
-    stateLabel: TICKET_STATE_LABELS[state].customerLabel,
+    stateLabel: stateLabel(type, state).customerLabel,
+    /** What the customer sees for every state, for the progress steps. */
+    stateLabels: Object.fromEntries(TICKET_STATES.map((k) => [k, stateLabel(type, k).customerLabel])) as Record<TicketState, string>,
     type: type ? { id: type.id, name: type.name, icon: type.icon } : null,
     attributes: (type?.attributes ?? [])
       .filter((a) => a.visibleToCustomer && !isEmpty(attrs[a.id]))
@@ -237,7 +270,8 @@ export async function convertToTicket(conv: Conversation, type: TicketType, inpu
  */
 export async function createTicket(input: {
   type: TicketType;
-  contactId: string;
+  /** Null for tracker tickets, which aren't about one customer. */
+  contactId: string | null;
   title?: string | null;
   attributes?: Record<string, unknown>;
   mode: "agent" | "customer";
@@ -252,6 +286,8 @@ export async function createTicket(input: {
   teamAssigneeId?: string | null;
 }) {
   const { type } = input;
+  if (type.category === "tracker" ? input.contactId : !input.contactId) throw badRequest(type.category === "tracker" ? "Tracker tickets aren't for one customer" : "Choose who the ticket is for");
+  const internal = type.category !== "customer";
   const attributes = validateAttributes(type, input.attributes, { mode: input.mode, requireAll: true });
   const title = deriveTitle(type, attributes, input.title);
   const conv = await createConversation({
@@ -285,10 +321,10 @@ export async function createTicket(input: {
     body: ev.body,
     event: ev.event,
     silent: true,
-    isNote: type.category === "back_office",
+    isNote: internal,
   });
   if (input.body?.trim() && input.actorUserId)
-    await addMessage({ conversationId: conv.id, authorType: "agent", authorUserId: input.actorUserId, body: input.body.trim(), isNote: type.category === "back_office" || !!input.bodyIsNote });
+    await addMessage({ conversationId: conv.id, authorType: "agent", authorUserId: input.actorUserId, body: input.body.trim(), isNote: internal || !!input.bodyIsNote });
 
   if (input.linkedConversationId) {
     await addMessage({
@@ -309,13 +345,16 @@ export async function createTicket(input: {
 
 /** Customer tickets: email the contact when the state changes (threaded with the conversation). */
 async function emailStateChange(conv: Conversation, change: Record<string, unknown>) {
-  if (!change.ticketState || !isCustomerTicket(conv) || conv.ticketState !== change.ticketState) return;
+  if (!change.ticketState || !isCustomerTicket(conv) || conv.ticketState !== change.ticketState || !conv.contactId) return;
+  const state = conv.ticketState as TicketState;
+  const type = conv.ticketTypeId ? await db.query.ticketTypes.findFirst({ where: eq(schema.ticketTypes.id, conv.ticketTypeId) }) : undefined;
+  // The type can keep a state quiet: it still shows in the messenger, but no email goes out.
+  if (!stateLabel(type, state).notify) return;
   const contact = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) });
   if (!contact?.email || contact.blocked) return;
-  const state = conv.ticketState as TicketState;
   const mailbox = await mailboxForConversation(conv);
   const [brand, ws] = await Promise.all([brandName(mailbox), getSetting("workspace")]);
-  const label = TICKET_STATE_LABELS[state].customerLabel;
+  const label = stateLabel(type, state).customerLabel;
   const lines: Record<TicketState, string> = {
     submitted: "We've received your ticket and will get to it soon.",
     in_progress: "We're working on your ticket.",
@@ -348,9 +387,9 @@ onConversationUpdated(emailStateChange);
 
 /* ───────────── seed ───────────── */
 
-/** One default customer ticket type, like Intercom's starter. Idempotent. */
+/** One default customer ticket type, like Intercom's starter. Idempotent. (The default tracker type comes from migration 0007.) */
 export async function seedDefaultTicketTypes() {
-  const existing = await db.select({ id: schema.ticketTypes.id }).from(schema.ticketTypes).limit(1);
+  const existing = await db.select({ id: schema.ticketTypes.id }).from(schema.ticketTypes).where(eq(schema.ticketTypes.category, "customer")).limit(1);
   if (existing.length) return;
   await db.insert(schema.ticketTypes).values({
     name: "Support request",
@@ -373,3 +412,148 @@ export async function listTicketTypes(includeArchived = true) {
     .orderBy(asc(schema.ticketTypes.position), asc(schema.ticketTypes.createdAt));
 }
 
+
+/* ───────────── trackers ───────────── */
+
+async function getConv(id: string) {
+  return db.query.conversations.findFirst({ where: eq(schema.conversations.id, id) });
+}
+
+const contactName = async (contactId: string | null) => {
+  if (!contactId) return null;
+  const ct = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, contactId) });
+  return ct ? contactDisplayName(ct) : null;
+};
+
+const touch = (...convs: Conversation[]) => {
+  for (const c of convs) publish("team", { type: "conversation.updated", conversation: c });
+};
+
+/** Link a conversation or customer ticket to a tracker. Both threads get a note. No-op if already linked. */
+export async function linkToTracker(trackerId: string, conversationId: string, actorUserId: string | null) {
+  const [tracker, conv] = await Promise.all([getConv(trackerId), getConv(conversationId)]);
+  if (!tracker || !isTracker(tracker)) throw badRequest("Choose a tracker ticket");
+  if (!conv) throw badRequest("Conversation not found");
+  if (isInternalTicket(conv)) throw badRequest("Link a customer conversation or ticket to the tracker");
+  const inserted = await db
+    .insert(schema.trackerLinks)
+    .values({ trackerId, conversationId, createdByUserId: actorUserId })
+    .onConflictDoNothing()
+    .returning();
+  if (!inserted.length) return;
+  const type = tracker.ticketTypeId ? await db.query.ticketTypes.findFirst({ where: eq(schema.ticketTypes.id, tracker.ticketTypeId) }) : undefined;
+  const title = tracker.ticketTitle ?? "Tracker";
+  await addMessage({
+    conversationId: conv.id,
+    authorType: "system",
+    authorUserId: actorUserId,
+    body: `Linked to tracker #${tracker.number}: ${title}`,
+    event: { kind: "tracker_linked", trackerId, number: tracker.number, title, icon: type?.icon ?? "🐞" },
+    silent: true,
+    isNote: true,
+  });
+  const who = await contactName(conv.contactId);
+  await addMessage({
+    conversationId: tracker.id,
+    authorType: "system",
+    authorUserId: actorUserId,
+    body: `Linked #${conv.number}${who ? ` from ${who}` : ""}`,
+    event: { kind: "tracker_link_added", conversationId: conv.id, number: conv.number, title: conv.ticketTitle ?? conv.subject ?? null, contactName: who },
+    silent: true,
+    isNote: true,
+  });
+  touch(tracker, conv);
+}
+
+export async function unlinkFromTracker(trackerId: string, conversationId: string, actorUserId: string | null) {
+  const removed = await db
+    .delete(schema.trackerLinks)
+    .where(and(eq(schema.trackerLinks.trackerId, trackerId), eq(schema.trackerLinks.conversationId, conversationId)))
+    .returning();
+  if (!removed.length) return;
+  const [tracker, conv] = await Promise.all([getConv(trackerId), getConv(conversationId)]);
+  if (!tracker || !conv) return;
+  await addMessage({
+    conversationId: conv.id,
+    authorType: "system",
+    authorUserId: actorUserId,
+    body: `Unlinked from tracker #${tracker.number}`,
+    event: { kind: "tracker_unlinked", trackerId, number: tracker.number, title: tracker.ticketTitle },
+    silent: true,
+    isNote: true,
+  });
+  await addMessage({
+    conversationId: tracker.id,
+    authorType: "system",
+    authorUserId: actorUserId,
+    body: `Unlinked #${conv.number}`,
+    event: { kind: "tracker_link_removed", conversationId: conv.id, number: conv.number },
+    silent: true,
+    isNote: true,
+  });
+  touch(tracker, conv);
+}
+
+/** Conversations and customer tickets linked to a tracker, newest link first. */
+export async function linkedToTracker(trackerId: string) {
+  const rows = await db
+    .select({ conv: schema.conversations })
+    .from(schema.trackerLinks)
+    .innerJoin(schema.conversations, eq(schema.conversations.id, schema.trackerLinks.conversationId))
+    .where(eq(schema.trackerLinks.trackerId, trackerId))
+    .orderBy(desc(schema.trackerLinks.createdAt));
+  return rows.map((r) => r.conv);
+}
+
+/** Trackers a conversation is linked to. */
+export async function trackersFor(conversationId: string) {
+  const rows = await db
+    .select({ conv: schema.conversations })
+    .from(schema.trackerLinks)
+    .innerJoin(schema.conversations, eq(schema.conversations.id, schema.trackerLinks.trackerId))
+    .where(eq(schema.trackerLinks.conversationId, conversationId))
+    .orderBy(desc(schema.trackerLinks.createdAt));
+  return rows.map((r) => r.conv);
+}
+
+/** Move every linked customer ticket to a state (Intercom prompts for this after a tracker changes). Returns how many moved. */
+export async function setLinkedTicketsState(trackerId: string, state: TicketState, actorUserId: string) {
+  let n = 0;
+  for (const conv of await linkedToTracker(trackerId)) {
+    if (!isCustomerTicket(conv) || conv.ticketState === state) continue;
+    await updateConversation(conv.id, { ticketState: state }, { userId: actorUserId });
+    n++;
+  }
+  return n;
+}
+
+/** Reply to every customer linked to a tracker, in each of their own threads. Returns how many got it. */
+export async function replyToLinked(trackerId: string, body: string, actorUserId: string, opts: { close?: boolean } = {}) {
+  let n = 0;
+  for (const conv of await linkedToTracker(trackerId)) {
+    if (isInternalTicket(conv) || conv.spam) continue;
+    await addMessage({ conversationId: conv.id, authorType: "agent", authorUserId: actorUserId, body, keepClosed: opts.close });
+    if (opts.close && conv.status !== "closed") await updateConversation(conv.id, { status: "closed" }, { userId: actorUserId });
+    n++;
+  }
+  return n;
+}
+
+/** A tracker changed state: say so in every linked thread, as a note for the team. */
+onConversationUpdated(async (conv, change, actor) => {
+  if (!isTracker(conv) || !change.ticketState || conv.ticketState !== change.ticketState) return;
+  const type = conv.ticketTypeId ? await db.query.ticketTypes.findFirst({ where: eq(schema.ticketTypes.id, conv.ticketTypeId) }) : undefined;
+  const label = stateLabel(type, conv.ticketState as TicketState).label;
+  for (const linked of await linkedToTracker(conv.id)) {
+    await addMessage({
+      conversationId: linked.id,
+      authorType: "system",
+      authorUserId: actor.userId ?? null,
+      body: `Tracker #${conv.number} moved to ${label}`,
+      event: { kind: "tracker_state", trackerId: conv.id, number: conv.number, title: conv.ticketTitle, to: conv.ticketState, label },
+      silent: true,
+      isNote: true,
+    });
+    touch(linked);
+  }
+});

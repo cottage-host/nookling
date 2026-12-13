@@ -9,7 +9,12 @@ export const defaults = {
     logoUrl: null as string | null,
     /** Accent used across portal + widget. */
     brandColor: "#2563eb",
-    /** Public portal modules. */
+    /**
+     * Modules in use. One that's off is gone everywhere: the admin's navigation, the portal, the
+     * messenger and the public API. The inbox is always on.
+     */
+    features: { help: true, feedback: true, changelog: true, status: true },
+    /** Which modules the public portal shows (each also needs its feature on; see effectiveModules). */
     modules: { help: true, feedback: true, roadmap: true, changelog: true, status: true },
     timezone: "UTC",
     setupComplete: false,
@@ -166,6 +171,26 @@ export async function getAllSettings() {
 }
 
 /** Subset safe to expose publicly (portal + widget). */
+export type Feature = keyof (typeof defaults)["workspace"]["features"];
+
+/** Whether a module is in use (see workspace.features). */
+export async function featureOn(f: Feature) {
+  return (await getSetting("workspace")).features[f] !== false;
+}
+
+/** Portal pages to show: picked for the portal, and their module in use. */
+export function effectiveModules(w: Settings["workspace"]) {
+  const f = w.features;
+  const m = w.modules;
+  return {
+    help: f.help && m.help,
+    feedback: f.feedback && m.feedback,
+    roadmap: f.feedback && m.roadmap,
+    changelog: f.changelog && m.changelog,
+    status: f.status && m.status,
+  };
+}
+
 export async function publicSettings() {
   const [workspace, widget, feedback, status] = await Promise.all([
     getSetting("workspace"),
@@ -174,7 +199,7 @@ export async function publicSettings() {
     getSetting("status"),
   ]);
   return {
-    workspace: { name: workspace.name, logoUrl: workspace.logoUrl, brandColor: workspace.brandColor, modules: workspace.modules },
+    workspace: { name: workspace.name, logoUrl: workspace.logoUrl, brandColor: workspace.brandColor, modules: effectiveModules(workspace), features: workspace.features },
     widget: { ...widget, allowedOrigins: undefined, color: widget.color ?? workspace.brandColor },
     feedback: { allowAnonymousVoting: feedback.allowAnonymousVoting, defaultSort: feedback.defaultSort },
     status: { title: status.title },

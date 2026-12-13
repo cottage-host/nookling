@@ -191,7 +191,7 @@ inboxApi.get("/conversations", async (c) => {
 async function conversationWithParts(id: string) {
   const conv = await getConversation(id);
   const [contact, msgs] = await Promise.all([
-    db.query.contacts.findFirst({ where: eq(CT.id, conv.contactId) }),
+    conv.contactId ? db.query.contacts.findFirst({ where: eq(CT.id, conv.contactId) }) : undefined,
     db.select().from(schema.messages).where(eq(schema.messages.conversationId, conv.id)).orderBy(asc(schema.messages.createdAt)),
   ]);
   return { ...(await conversationJSON(conv)), contact: contact ? await contactWithCompaniesJSON(contact) : null, messages: await messagesJSON(msgs) };
@@ -390,12 +390,16 @@ inboxApi.post("/tickets", async (c) => {
   );
   const user = await actingTeammate(c, body);
   const type = await getUsableType(body.ticket_type_id);
-  let contactId: string;
+  let contactId: string | null;
   let linkedId: string | null = null;
-  if (body.linked_conversation_id) {
+  if (type.category === "tracker") {
+    // Trackers aren't about one customer; link conversations to them afterwards.
+    if (body.linked_conversation_id || body.contact_id || body.email) throw invalid("Tracker tickets have no contact. Link conversations to the tracker instead.");
+    contactId = null;
+  } else if (body.linked_conversation_id) {
     const linked = await getConversation(body.linked_conversation_id);
     if (type.category !== "back_office") throw invalid("Only back-office tickets can be linked to a conversation");
-    if (linked.ticketCategory === "back_office") throw invalid("Link back-office tickets to a customer conversation");
+    if (linked.ticketCategory === "back_office" || linked.ticketCategory === "tracker" || !linked.contactId) throw invalid("Link back-office tickets to a customer conversation");
     contactId = linked.contactId;
     linkedId = linked.id;
   } else {

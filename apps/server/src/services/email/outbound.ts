@@ -51,7 +51,7 @@ export const threadHeaders = (ids: string[]): Record<string, string> =>
  * from "Ann from Acme" <support@…>.
  */
 export async function deliverEmailReply(msg: Message, conv: Conversation) {
-  if (conv.channel !== "email" || msg.authorType !== "agent" || msg.isNote || msg.emailMessageId) return;
+  if (conv.channel !== "email" || msg.authorType !== "agent" || msg.isNote || msg.emailMessageId || !conv.contactId) return;
   const contact = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) });
   if (!contact?.email || contact.blocked) return;
   const agent = msg.authorUserId ? await db.query.users.findFirst({ where: eq(schema.users.id, msg.authorUserId) }) : null;
@@ -200,7 +200,7 @@ export async function notifyAssignment(conv: Conversation, change: Record<string
   const assignee = await db.query.users.findFirst({ where: eq(schema.users.id, assigneeId) });
   if (!assignee) return;
   const actorUser = actor.userId ? await db.query.users.findFirst({ where: eq(schema.users.id, actor.userId) }) : null;
-  const contact = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) });
+  const contact = conv.contactId ? await db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) }) : undefined;
   const who = contact?.name || contact?.email || "a customer";
   const url = `${config.appUrl}/admin/inbox/all/${conv.id}`;
   const title = cleanSubject(conv.subject) || `Conversation with ${contact?.name || contact?.email || "a customer"}`;

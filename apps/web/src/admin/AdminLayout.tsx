@@ -1,24 +1,26 @@
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Inbox, Lightbulb, Megaphone, Activity, Users, Settings, LogOut, ExternalLink, Moon, BarChart3, Check, Monitor, Sun, SunMoon } from "lucide-react";
+import { BookOpen, Inbox, Lightbulb, Megaphone, Activity, Users, Settings, LogOut, ExternalLink, Moon, BarChart3, Check, Monitor, PowerOff, Sun, SunMoon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
-import { Avatar, Menu, MenuItem, MenuSeparator, MenuSubmenu, PageLoader, cx } from "@/components/ui";
+import { type PublicSettings, useMe, usePublicSettings } from "@/lib/session";
+import { Avatar, EmptyState, Menu, MenuItem, MenuSeparator, MenuSubmenu, PageLoader, cx } from "@/components/ui";
 import { useThemePref, type ThemePref } from "@/lib/theme";
 import { OwlMark } from "@/components/OwlMark";
 import { InboxEffects, useInboxBadge } from "./inbox/effects";
 import { GlobalSearch } from "./command/GlobalSearch";
 import { disablePush, useAdminAppShell } from "@/lib/pwa";
 
-const nav = [
+type Feature = keyof PublicSettings["workspace"]["features"];
+
+const nav: { to: string; label: string; icon: typeof Inbox; feature?: Feature }[] = [
   { to: "inbox", label: "Inbox", icon: Inbox },
   { to: "contacts", label: "Contacts", icon: Users },
   { to: "reports", label: "Reports", icon: BarChart3 },
-  { to: "help", label: "Help center", icon: BookOpen },
-  { to: "feedback", label: "Feedback", icon: Lightbulb },
-  { to: "changelog", label: "Changelog", icon: Megaphone },
-  { to: "status", label: "Status", icon: Activity },
+  { to: "help", label: "Help center", icon: BookOpen, feature: "help" },
+  { to: "feedback", label: "Feedback", icon: Lightbulb, feature: "feedback" },
+  { to: "changelog", label: "Changelog", icon: Megaphone, feature: "changelog" },
+  { to: "status", label: "Status", icon: Activity, feature: "status" },
 ];
 
 /** Sign out of the admin; this device stops getting push notifications for the account. */
@@ -32,6 +34,8 @@ export async function signOut(qc: QueryClient) {
 export function AdminLayout() {
   const me = useMe();
   const setup = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needsSetup: boolean }>("/auth/setup") });
+  const features = usePublicSettings().data?.workspace.features;
+  const loc = useLocation();
   const badge = useInboxBadge();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -57,6 +61,9 @@ export function AdminLayout() {
     await signOut(qc);
     navigate("/admin/login");
   }
+  // A turned-off module's pages stay out of reach (links and bookmarks included) until it's back on.
+  const offModule = nav.find((n) => n.feature && features?.[n.feature] === false && loc.pathname.startsWith(`/admin/${n.to}`));
+
   async function toggleAway() {
     await api.patch("/auth/me", { away: !user!.away });
     await qc.invalidateQueries({ queryKey: ["me"] });
@@ -64,14 +71,17 @@ export function AdminLayout() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-frame max-md:bg-card max-md:pt-[env(safe-area-inset-top)] md:flex-row">
+      {/* Phones: a solid bar under the status bar. Without a fixed element at the top, iOS 26
+          draws its own soft blur over the top of an installed web app, smearing the header. */}
+      <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[env(safe-area-inset-top)] bg-card md:hidden" />
       <InboxEffects />
       <GlobalSearch />
       <nav aria-label="Main" className="hidden w-[60px] shrink-0 flex-col items-center gap-1 py-3 md:flex">
-        <NavLink to="/admin" className="group/rail relative mb-3" aria-label="Home">
+        <NavLink to="/admin" className="group/rail relative mb-3 flex" aria-label="Home">
           <OwlMark size={34} className="text-pine [--owl-eyes:var(--color-frame)]" />
           <RailTip>Home</RailTip>
         </NavLink>
-        {nav.map(({ to, label, icon: Icon }) => (
+        {nav.filter((n) => !n.feature || features?.[n.feature] !== false).map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={`/admin/${to}`}
@@ -136,7 +146,7 @@ export function AdminLayout() {
         </div>
       </nav>
       <main className="min-h-0 min-w-0 flex-1 overflow-hidden md:py-2 md:pr-2">
-        <Outlet />
+        {offModule ? <ModuleOff label={offModule.label} canEnable={user.role !== "agent"} /> : <Outlet />}
       </main>
       <TabBar badge={badge} />
     </div>
@@ -223,5 +233,18 @@ function TabBar({ badge }: { badge: number }) {
         );
       })}
     </nav>
+  );
+}
+
+function ModuleOff({ label, canEnable }: { label: string; canEnable: boolean }) {
+  return (
+    <div className="flex h-full items-center justify-center rounded-xl bg-card">
+      <EmptyState
+        icon={<PowerOff className="size-8" />}
+        title={`${label} is turned off`}
+        body={canEnable ? "Turn it back on in Settings → General. Everything in it is kept." : "An admin can turn it back on in Settings. Everything in it is kept."}
+        action={canEnable && <Link to="/admin/settings/general" className="text-sm font-medium text-pine underline underline-offset-2">Open settings</Link>}
+      />
+    </div>
   );
 }

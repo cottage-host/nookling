@@ -11,6 +11,7 @@ import { AssigneeMenu, TagMenu, TagPill } from "./actions";
 import { inboxKeys } from "./hooks";
 import type { ContactFull, ConversationDetail } from "./types";
 import { LinkedPanel, TicketPanel } from "./tickets";
+import { TrackerLinksPanel, TrackersPanel } from "./trackers";
 import { IssueLinks } from "../integrations/issues/IssueLinks";
 import { ContactCompanies } from "../companies/ContactCompanies";
 
@@ -50,35 +51,40 @@ function ValueButton({ onClick, children, label }: { onClick: () => void; childr
   );
 }
 
-export function ContactPanel({ d }: { d: ConversationDetail }) {
+function useSaveContact(d: ConversationDetail) {
   const qc = useQueryClient();
-  const me = useMe();
-  const ct = d.contact;
-  const c = d.conversation;
-
-  async function save(patch: Partial<Pick<ContactFull, "name" | "email" | "attributes">>) {
+  return async (patch: Partial<Pick<ContactFull, "name" | "email" | "attributes">>) => {
+    if (!d.contact) return;
     try {
-      await api.patch(`/contacts/${ct.id}`, patch);
-      void qc.invalidateQueries({ queryKey: inboxKeys.conversation(c.id) });
+      await api.patch(`/contacts/${d.contact.id}`, patch);
+      void qc.invalidateQueries({ queryKey: inboxKeys.conversation(d.conversation.id) });
       void qc.invalidateQueries({ queryKey: inboxKeys.list });
       void qc.invalidateQueries({ queryKey: ["contacts"] });
     } catch (e) {
       toast.error((e as Error).message);
       throw e;
     }
-  }
+  };
+}
+
+export function ContactPanel({ d }: { d: ConversationDetail }) {
+  const me = useMe();
+  const ct = d.contact;
+  const c = d.conversation;
+
+  const save = useSaveContact(d);
 
   return (
     <DetailsSidebar
       title="Details"
       className="h-full"
       actions={
-        <Link to={`/admin/contacts/${ct.id}`} aria-label="Open contact profile" title="Open contact profile" className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:bg-ink/5 hover:text-ink">
+        ct && <Link to={`/admin/contacts/${ct.id}`} aria-label="Open contact profile" title="Open contact profile" className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:bg-ink/5 hover:text-ink">
           <ExternalLink className="size-4" />
         </Link>
       }
     >
-      <div aria-label="Contact" className="px-5 py-4">
+      {ct && <div aria-label="Contact" className="px-5 py-4">
         <div className="flex items-center gap-3">
           <Avatar name={ct.displayName} src={ct.avatarUrl} size={40} />
           <div className="min-w-0 flex-1">
@@ -91,7 +97,7 @@ export function ContactPanel({ d }: { d: ConversationDetail }) {
           {ct.blocked && <StatusPill tone="danger">Blocked</StatusPill>}
           {ct.emailVerified && <StatusPill tone="success">Verified email</StatusPill>}
         </div>
-      </div>
+      </div>}
 
       <dl className="px-5 py-3">
         <DetailRow label="Assignee">
@@ -124,8 +130,11 @@ export function ContactPanel({ d }: { d: ConversationDetail }) {
 
       <TicketPanel d={d} />
 
+      {c.ticket?.category === "tracker" && <TrackerLinksPanel d={d} />}
+
       <DetailSection id="inbox:links" title="Links" icon={<Link2 />}>
         <LinkedPanel d={d} />
+        <TrackersPanel d={d} />
         <IssueLinks target={{ conversationId: c.id }} variant="panel" />
       </DetailSection>
 
@@ -145,6 +154,7 @@ export function ContactPanel({ d }: { d: ConversationDetail }) {
         </dl>
       </DetailSection>
 
+      {ct && <>
       <ContactCompanies contactId={ct.id} contactName={ct.displayName} />
 
       <DetailSection id="inbox:user" title="User data" icon={<UserRound />}>
@@ -190,6 +200,7 @@ export function ContactPanel({ d }: { d: ConversationDetail }) {
           <p className="text-[13px] text-muted">This is their first conversation.</p>
         )}
       </DetailSection>
+      </>}
 
       <DetailSection
         id="inbox:tags"
