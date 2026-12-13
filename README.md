@@ -154,7 +154,7 @@ If `APP_URL` uses `https://`, custom domains must use HTTPS too, because session
 
 ## Develop
 
-Requirements: Node 24, pnpm and Docker.
+Requirements: Node 26, pnpm and Docker.
 
 ```sh
 pnpm install
