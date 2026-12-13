@@ -358,6 +358,8 @@ inbox.post("/conversations/:id/messages", async (c) => {
       isNote: z.boolean().default(false),
       attachments: z.array(attachmentSchema).max(10).default([]),
       quickReplies: z.array(z.string().trim().min(1).max(60)).max(4, "Add up to 4 reply buttons").optional(),
+      /** "Send and close": the client closes it next, so don't reopen a closed conversation first. */
+      keepClosed: z.boolean().default(false),
     })
     .parse(await c.req.json());
   if (!body.body.trim() && !body.attachments.length) throw badRequest("Write a message or attach a file");
@@ -370,6 +372,7 @@ inbox.post("/conversations/:id/messages", async (c) => {
     isNote: body.isNote,
     attachments: body.attachments,
     quickReplies: body.quickReplies ? [...new Set(body.quickReplies)] : null,
+    keepClosed: body.keepClosed,
   });
 
   // @mentions in notes: notify the mentioned teammates.

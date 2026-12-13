@@ -160,12 +160,19 @@ export async function addMessage(input: {
   silent?: boolean;
   /** Reply buttons offered to the contact (agent replies only). */
   quickReplies?: string[] | null;
+  /** An agent reply to a closed conversation reopens it, unless it's "Send and close". */
+  keepClosed?: boolean;
 }) {
-  const conv = await db.query.conversations.findFirst({ where: eq(schema.conversations.id, input.conversationId) });
+  let conv = await db.query.conversations.findFirst({ where: eq(schema.conversations.id, input.conversationId) });
   if (!conv) throw new Error("Conversation not found");
-  const now = new Date();
   // Back-office tickets are internal: everything in them stays a note, so it never reaches the contact.
   const isNote = isBackOffice(conv) ? true : (input.isNote ?? false);
+  // A teammate writing back to the customer reopens the conversation first, so the timeline
+  // reads "reopened" then the reply. A resolved ticket goes back to In progress (which reopens it).
+  if (input.authorType === "agent" && !isNote && !input.silent && !input.keepClosed && conv.status === "closed" && !conv.spam) {
+    conv = await updateConversation(conv.id, conv.ticketState === "resolved" ? { ticketState: "in_progress" } : { status: "open" }, { userId: input.authorUserId });
+  }
+  const now = new Date();
   const quickReplies = !isNote && input.authorType === "agent" && input.quickReplies?.length ? input.quickReplies.slice(0, 4) : null;
   const [msg] = await db
     .insert(schema.messages)

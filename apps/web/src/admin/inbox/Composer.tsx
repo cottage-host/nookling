@@ -208,6 +208,7 @@ export function Composer({ conversation: d, onSent }: { conversation: Conversati
         isNote: mode === "note",
         attachments: draft.files.map(({ id, filename, contentType, size }) => ({ id, filename, contentType, size })),
         ...(quickReplies.length ? { quickReplies } : {}),
+        ...(close ? { keepClosed: true } : {}),
       });
       onSent(r.message);
       stopTyping();
