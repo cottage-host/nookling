@@ -261,7 +261,7 @@ widget.post("/boot", async (c) => {
       // The GIF button only shows once there's a key to search with.
       gifs: pub.widget.gifs && Boolean(pub.widget.klipyAppKey.trim()),
       klipyAppKey: pub.widget.gifs ? pub.widget.klipyAppKey.trim() : "",
-      links: { status: publicUrl("status", "/status"), feedback: publicUrl("portal", "/feedback"), portal: publicUrl("portal", "/") },
+      links: { status: publicUrl("status", "/status"), feedback: publicUrl("portal", "/feedback"), portal: publicUrl("portal", "/"), help: publicUrl("help", "/help") },
       workspace: { name: pub.workspace.name, logoUrl: pub.workspace.logoUrl },
     },
     team: team.team,

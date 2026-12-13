@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { useStore } from "../store";
 import { useFetch } from "../hooks";
-import { ago, sanitize } from "../format";
+import { ago, helpTarget, sanitize } from "../format";
 import type { HelpArticle, HelpArticleRef, HelpCollection } from "../types";
 import { AvatarStack, Empty, ExpandButton, Icon, Spinner, ViewHeader } from "../ui";
 
@@ -227,6 +227,26 @@ export function ArticleView({ slug }: { slug: string }) {
   const [reaction, setReaction] = useState<string | null>(null);
   const a = data?.article;
 
+  /** Links to other help articles and collections open here; in-page anchors scroll; the rest open a new tab. */
+  function openInPlace(e: MouseEvent) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const link = (e.target as Element).closest?.("a[href]");
+    const href = link?.getAttribute("href");
+    if (!link || !href) return;
+    if (href.startsWith("#")) {
+      e.preventDefault();
+      const id = decodeURIComponent(href.slice(1));
+      (e.currentTarget as HTMLElement).querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    const t = helpTarget(href, s.boot.settings.links);
+    if (!t) return;
+    e.preventDefault();
+    if (t.kind === "article") {
+      if (t.slug !== slug) s.push({ name: "article", slug: t.slug });
+    } else s.push({ name: "collection", slug: t.slug });
+  }
+
   function react(value: string) {
     setReaction(value);
     api.post(`/api/help/articles/${encodeURIComponent(slug)}/reaction`, { reaction: value }).catch(() => {});
@@ -252,7 +272,7 @@ export function ArticleView({ slug }: { slug: string }) {
             <h1>{a.title}</h1>
             {a.description && <p class="article-desc">{a.description}</p>}
             {a.updatedAt && <p class="article-meta">Updated {ago(a.updatedAt)}</p>}
-            <div class="prose" dangerouslySetInnerHTML={{ __html: sanitize(a.html ?? "") }} />
+            <div class="prose" onClick={openInPlace} dangerouslySetInnerHTML={{ __html: sanitize(a.html ?? "") }} />
             <div class="reactions">
               {reaction ? (
                 <p class="reactions-title">Thanks for letting us know</p>
