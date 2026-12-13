@@ -160,7 +160,7 @@ const cdata = (s: string) => `<![CDATA[${s.replace(/]]>/g, "]]]]><![CDATA[>")}]]
 changelog.get("/rss.xml", async (c) => {
   const ws = await getSetting("workspace");
   const rows = await db.select().from(entries).where(isLive).orderBy(desc(entries.publishedAt)).limit(30);
-  const site = publicUrl("portal", "/changelog");
+  const site = publicUrl("changelog", "/changelog");
   const items = rows
     .map((e) => {
       const link = `${site}/${e.slug}`;

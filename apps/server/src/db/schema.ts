@@ -1020,7 +1020,7 @@ export const customDomains = pgTable("custom_domains", {
   id: id(),
   /** Lowercase hostname without port, e.g. `help.acme.com`. */
   hostname: text("hostname").notNull().unique(),
-  area: text("area", { enum: ["help", "portal", "status"] }).notNull(),
+  area: text("area", { enum: ["help", "portal", "status", "changelog", "roadmap"] }).notNull(),
   status: text("status", { enum: ["pending", "verified", "misconfigured"] }).notNull().default("pending"),
   /** Result of the last "Check DNS": what the resolver and the HTTP probe found. */
   lastCheck: jsonb("last_check").$type<Record<string, unknown>>(),

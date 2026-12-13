@@ -316,7 +316,7 @@ export const entryJSON = (e: Entry) => ({
   object: "changelog_entry" as const,
   id: e.id,
   slug: e.slug,
-  url: publicUrl("portal", `/changelog/${e.slug}`),
+  url: publicUrl("changelog", `/changelog/${e.slug}`),
   title: e.title,
   body: e.body,
   categories: e.categories,

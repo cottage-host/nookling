@@ -10,6 +10,7 @@ import {
   AsideBlock, Breadcrumbs, Callout, CardGrid, DocHeader, IconTile, PortalCard, PortalColumns, PortalList, PortalListItem, PortalSection,
 } from "@/components/kit";
 import { CollectionIcon, useDocumentTitle } from "./shared";
+import { openNewMessage, useMessengerReady } from "../PortalLayout";
 
 /* ── Types (mirror apps/server/src/routes/help.ts) ── */
 
@@ -214,6 +215,7 @@ function HelpNav() {
 }
 
 function HelpHome() {
+  const canMessage = useMessengerReady();
   const cols = useCollections();
   const settings = usePublicSettings();
   useDocumentTitle("Help center");
@@ -229,7 +231,7 @@ function HelpHome() {
           {cols.isLoading ? (
             <PageLoader />
           ) : !cols.data?.length ? (
-            <EmptyState icon={<BookOpen className="size-7" />} title="No articles yet" body="Our help center is still being written. In the meantime, send us a message and we'll help you directly." action={<MessageButton />} />
+            <EmptyState icon={<BookOpen className="size-7" />} title="No articles yet" body={canMessage ? "Our help center is still being written. In the meantime, send us a message and we'll help you directly." : "Our help center is still being written. Check back soon."} action={<MessageButton />} />
           ) : (
             <CardGrid cols={2}>
               {cols.data.map((c) => (
@@ -267,6 +269,7 @@ function ArticleList({ articles }: { articles: ArticleLink[] }) {
 }
 
 function HelpSearchPage() {
+  const canMessage = useMessengerReady();
   const [params] = useSearchParams();
   const q = params.get("q") ?? "";
   useDocumentTitle(q ? `Search: ${q}` : "Search");
@@ -286,7 +289,7 @@ function HelpSearchPage() {
             <ArticleList articles={results.data} />
           </PortalSection>
         ) : (
-          <EmptyState icon={<Search className="size-6" />} title={`No results for “${q}”`} body="Try fewer or different words, or send us a message and we'll answer directly." action={<MessageButton />} />
+          <EmptyState icon={<Search className="size-6" />} title={`No results for “${q}”`} body={canMessage ? "Try fewer or different words, or send us a message and we'll answer directly." : "Try fewer or different words."} action={<MessageButton />} />
         )}
       </HelpShell>
     </>
@@ -294,6 +297,7 @@ function HelpSearchPage() {
 }
 
 function HelpCollectionPage() {
+  const canMessage = useMessengerReady();
   const { slug = "" } = useParams();
   const q = useQuery({ queryKey: ["help", "collection", slug], queryFn: () => api.get<CollectionPage>(`/help/collections/${slug}`) });
   useDocumentTitle(q.data?.collection.name);
@@ -334,7 +338,7 @@ function HelpCollectionPage() {
             ))}
           </CardGrid>
         )}
-        {articles.length ? <ArticleList articles={articles} /> : !children.length && <EmptyState icon={<FileText className="size-6" />} title="No articles here yet" body="Check back soon, or send us a message." action={<MessageButton />} />}
+        {articles.length ? <ArticleList articles={articles} /> : !children.length && <EmptyState icon={<FileText className="size-6" />} title="No articles here yet" body={canMessage ? "Check back soon, or send us a message." : "Check back soon."} action={<MessageButton />} />}
       </HelpShell>
     </>
   );
@@ -418,8 +422,9 @@ function ArticleReactions({ slug }: { slug: string }) {
 }
 
 function MessageButton({ children = "Send us a message" }: { children?: ReactNode }) {
+  if (!useMessengerReady()) return null;
   return (
-    <Button variant="brand" onClick={() => (window as unknown as { Nookling?: (cmd: string) => void }).Nookling?.("showNewMessage")}>
+    <Button variant="brand" onClick={openNewMessage}>
       <MessageCircle aria-hidden />
       {children}
     </Button>
@@ -427,6 +432,7 @@ function MessageButton({ children = "Send us a message" }: { children?: ReactNod
 }
 
 function HelpArticlePage() {
+  const canMessage = useMessengerReady();
   const { slug = "" } = useParams();
   const q = useQuery({ queryKey: ["help", "article", slug], queryFn: () => api.get<ArticlePage>(`/help/articles/${slug}`), staleTime: 60_000 });
   const content = useMemo(() => (q.data ? withHeadingIds(q.data.article.html) : null), [q.data]);
@@ -480,13 +486,15 @@ function HelpArticlePage() {
           </AsideBlock>
         </nav>
       )}
-      <PortalCard>
-        <p className="font-semibold">Still need help?</p>
-        <p className="mt-1 text-sm text-muted">Our team usually replies within a few hours.</p>
-        <div className="mt-4">
-          <MessageButton />
-        </div>
-      </PortalCard>
+      {canMessage && (
+        <PortalCard>
+          <p className="font-semibold">Still need help?</p>
+          <p className="mt-1 text-sm text-muted">Our team usually replies within a few hours.</p>
+          <div className="mt-4">
+            <MessageButton />
+          </div>
+        </PortalCard>
+      )}
     </>
   );
 

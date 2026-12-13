@@ -7,7 +7,7 @@ import { ago } from "@/lib/format";
 import { Button, EmptyState, Field, IconButton, Input, Menu, MenuItem, PageLoader, Select, cx, toast } from "@/components/ui";
 
 /* Mirrors apps/server/src/routes/domains.ts */
-type Area = "help" | "portal" | "status";
+type Area = "help" | "portal" | "changelog" | "roadmap" | "status";
 type Status = "pending" | "verified" | "misconfigured";
 type Check = {
   at: string;
@@ -20,13 +20,15 @@ type Check = {
 type Domain = { id: string; hostname: string; area: Area; status: Status; lastCheck: Check | null; lastCheckedAt: string | null; verifiedAt: string | null; url: string };
 type DomainsResponse = { domains: Domain[]; target: { hostname: string; appUrl: string }; trustProxy: boolean };
 
-const areaLabel: Record<Area, string> = { help: "Help center", portal: "Feedback portal", status: "Status page" };
+const areaLabel: Record<Area, string> = { help: "Help center", portal: "Feedback portal", changelog: "Changelog", roadmap: "Roadmap", status: "Status page" };
 const areaHint: Record<Area, string> = {
   help: "Articles and collections, at the root of the domain.",
-  portal: "Boards, roadmap and changelog.",
+  portal: "Boards and posts, plus the roadmap and changelog unless they have their own domain.",
+  changelog: "The changelog, at the root of the domain.",
+  roadmap: "The roadmap, at the root of the domain.",
   status: "The status page, at the root of the domain.",
 };
-const placeholder: Record<Area, string> = { help: "help.acme.com", portal: "feedback.acme.com", status: "status.acme.com" };
+const placeholder: Record<Area, string> = { help: "help.acme.com", portal: "feedback.acme.com", changelog: "changes.acme.com", roadmap: "roadmap.acme.com", status: "status.acme.com" };
 
 const isIp = (h: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":");
 
@@ -53,7 +55,7 @@ export function DomainsSettings() {
   return (
     <SettingsPage
       title="Custom domains"
-      subtitle={<>Serve your help center, feedback portal or status page on your own hostname. Your team keeps using {target.appUrl.replace(/^https?:\/\//, "")} for the admin.</>}
+      subtitle={<>Serve your public pages on your own hostnames. Your team keeps using {target.appUrl.replace(/^https?:\/\//, "")} for the admin.</>}
     >
       <AddDomain target={target.hostname} />
 

@@ -76,6 +76,35 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 export const sanitize = (html: string) =>
   DOMPurify.sanitize(html, { ADD_TAGS: ["iframe"], ADD_ATTR: ["target", "allowfullscreen", "frameborder", "allow"] });
 
+/**
+ * The help article or collection a link in an article points to, so the messenger can open it in place.
+ * Matches internal paths (/help/a/<slug>) on this host, the portal or the help base, and a help domain's
+ * own paths (/articles/<slug>).
+ */
+export function helpTarget(href: string, links: { portal: string; help?: string }): { kind: "article" | "collection"; slug: string } | null {
+  let u: URL;
+  try {
+    u = new URL(href, location.href);
+  } catch {
+    return null;
+  }
+  const origins = new Set([location.origin, new URL(links.portal).origin]);
+  let ownDomain = false;
+  if (links.help) {
+    const h = new URL(links.help);
+    origins.add(h.origin);
+    // On its own domain the help center sits at the root (links.help ends in "/"), not at /help.
+    ownDomain = h.pathname === "/";
+    if (ownDomain && u.origin === h.origin) {
+      const m = /^\/(articles|collections)\/([^/]+)\/?$/.exec(u.pathname);
+      if (m) return { kind: m[1] === "articles" ? "article" : "collection", slug: decodeURIComponent(m[2]) };
+    }
+  }
+  if (!origins.has(u.origin)) return null;
+  const m = /^\/help\/(a|c)\/([^/]+)\/?$/.exec(u.pathname);
+  return m ? { kind: m[1] === "a" ? "article" : "collection", slug: decodeURIComponent(m[2]) } : null;
+}
+
 export const markdown = (md: string) => sanitize(marked.parse(md ?? "", { async: false }) as string);
 
 export function plainText(md: string) {

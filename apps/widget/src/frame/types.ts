@@ -18,7 +18,7 @@ export type WidgetSettings = {
   showStatus: boolean;
   showFeedback: boolean;
   /** Public pages on the workspace's portal and status domains. */
-  links: { status: string; feedback: string; portal: string };
+  links: { status: string; feedback: string; portal: string; help?: string };
   askEmail: boolean;
   sounds: boolean;
   hideLauncher: boolean;

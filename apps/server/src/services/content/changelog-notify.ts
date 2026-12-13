@@ -43,7 +43,7 @@ function footer(email: string, reason: string) {
 
 export async function sendSubscribedEmail(email: string) {
   const ws = await getSetting("workspace");
-  const link = publicUrl("portal", "/changelog");
+  const link = publicUrl("changelog", "/changelog");
   await queueEmail({
     to: email,
     subject: `You're subscribed to ${ws.name} updates`,
@@ -105,7 +105,7 @@ export async function notifyEntry(entryId: string) {
 
   const ws = await getSetting("workspace");
   const brand = escapeHtml(ws.brandColor);
-  const link = publicUrl("portal", `/changelog/${entry.slug}`);
+  const link = publicUrl("changelog", `/changelog/${entry.slug}`);
   const linkedPosts = entry.linkedPostIds.length
     ? await db
         .select({ id: schema.posts.id, title: schema.posts.title, slug: schema.posts.slug })
