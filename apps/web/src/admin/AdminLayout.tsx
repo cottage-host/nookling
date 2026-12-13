@@ -77,7 +77,7 @@ export function AdminLayout() {
       <InboxEffects />
       <GlobalSearch />
       <nav aria-label="Main" className="hidden w-[60px] shrink-0 flex-col items-center gap-1 py-3 md:flex">
-        <NavLink to="/admin" className="group/rail relative mb-3" aria-label="Home">
+        <NavLink to="/admin" className="group/rail relative mb-3 flex" aria-label="Home">
           <OwlMark size={34} className="text-pine [--owl-eyes:var(--color-frame)]" />
           <RailTip>Home</RailTip>
         </NavLink>
