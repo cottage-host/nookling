@@ -121,8 +121,9 @@ function linkFor(hostArea: Area, hostname: string, internal: string): Link {
   return { local: false, url: publicUrl(pa, internal) };
 }
 
+// Any path ending in a file name (".webmanifest" is 11 characters) is a file, not a page.
 const isAssetPath = (p: string) =>
-  p === "/api" || p.startsWith("/api/") || p.startsWith("/assets/") || p === "/widget.js" || p.startsWith("/widget/") || p === "/ws" || /\/[^/]+\.[a-z0-9]{1,8}$/i.test(p);
+  p === "/api" || p.startsWith("/api/") || p.startsWith("/assets/") || p === "/widget.js" || p.startsWith("/widget/") || p === "/ws" || /\/[^/]+\.[a-z0-9]{1,16}$/i.test(p);
 
 /** Internal path of the page "/" opens on: the first enabled module, in the portal's order. */
 async function firstModulePath() {
