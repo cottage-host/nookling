@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import { EditorContent, useEditor, type Editor, type JSONContent } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
@@ -60,6 +60,29 @@ export type RichEditorProps = {
 const BUBBLE_OPTIONS = { placement: "top-start", offset: 8 } as const;
 const showBubble = ({ editor, state }: { editor: Editor; state: Editor["state"] }) =>
   editor.isEditable && !state.selection.empty && !editor.isActive("image") && !editor.isActive("codeBlock");
+
+/**
+ * Markdown → nodes to insert. A paragraph holding only an image comes back from the parser as a bare
+ * image node, which the document can't hold (images are inline here), so inline nodes at the top
+ * level are put back into a paragraph.
+ */
+function parseForInsert(editor: Editor, md: string): JSONContent[] | string {
+  const doc = editor.markdown?.parse(md);
+  if (!doc?.content) return md;
+  const out: JSONContent[] = [];
+  let run: JSONContent[] | null = null;
+  for (const node of doc.content) {
+    const type = node.type ? editor.schema.nodes[node.type] : undefined;
+    if (type?.isInline) {
+      if (!run) out.push({ type: "paragraph", content: (run = []) });
+      run.push(node);
+    } else {
+      run = null;
+      out.push(node);
+    }
+  }
+  return out;
+}
 
 const emptyMarkdown = (e: Editor) => (e.isEmpty ? "" : e.getMarkdown());
 
@@ -169,7 +192,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           const { $from } = editor.state.selection;
           if ($from.parent.content.size > 0) chain.splitBlock();
         }
-        chain.insertContent(md, { contentType: "markdown" }).run();
+        chain.insertContent(parseForInsert(editor, md)).run();
       },
       insertText: (text) => editor?.chain().focus().insertContent(text).run(),
       textBeforeCaret: () => {
@@ -187,7 +210,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           .chain()
           .focus()
           .deleteRange({ from, to })
-          .insertContent(insert, opts?.plain ? undefined : { contentType: "markdown" })
+          .insertContent(opts?.plain ? insert : parseForInsert(editor, insert))
           .run();
       },
       getMarkdown: () => (editor ? emptyMarkdown(editor) : ""),
