@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
-RUN corepack enable
+RUN npm install -g corepack@latest && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
@@ -10,7 +10,7 @@ RUN pnpm install --frozen-lockfile
 COPY apps apps
 RUN pnpm build && pnpm --filter @nookling/server deploy --prod --legacy /out/server
 
-FROM node:24-alpine
+FROM node:26-alpine
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data WEB_DIST=/app/web WIDGET_DIST=/app/widget
 WORKDIR /app/server
 COPY --from=build /out/server /app/server
