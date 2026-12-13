@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { and, eq, gt, isNull, count } from "drizzle-orm";
+import { and, eq, gt, isNull, count, sql } from "drizzle-orm";
 import { db, schema } from "../db/index.js";
 import { type AppEnv, createSession, destroySession, meContact, meUser, requireAdmin, requireUser } from "../lib/auth.js";
 import { hashPassword, randomToken, sha256, verifyPassword } from "../lib/crypto.js";
@@ -26,12 +26,18 @@ auth.post("/setup", async (c) => {
   const body = z
     .object({ workspaceName: z.string().trim().min(1).max(80), name: z.string().trim().min(1), email, password })
     .parse(await c.req.json());
-  const [{ n }] = await db.select({ n: count() }).from(schema.users);
-  if (n > 0) throw forbidden("Setup already completed");
-  const [user] = await db
-    .insert(schema.users)
-    .values({ email: body.email, name: body.name, passwordHash: await hashPassword(body.password), role: "owner" })
-    .returning();
+  const passwordHash = await hashPassword(body.password);
+  // The lock makes two simultaneous setup requests take turns, so only the first creates an owner.
+  const user = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('nookling:setup'))`);
+    const [{ n }] = await tx.select({ n: count() }).from(schema.users);
+    if (n > 0) throw forbidden("Setup already completed");
+    const [created] = await tx
+      .insert(schema.users)
+      .values({ email: body.email, name: body.name, passwordHash, role: "owner" })
+      .returning();
+    return created!;
+  });
   await setSetting("workspace", { name: body.workspaceName, setupComplete: true });
   await seedDefaults();
   await createSession(c, { userId: user.id });
