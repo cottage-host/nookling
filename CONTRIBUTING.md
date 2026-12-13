@@ -10,7 +10,7 @@ Thanks for helping out. Bug reports, ideas, docs fixes and code are all welcome.
 
 ## Development setup
 
-You need Node 24 (see `.nvmrc`), pnpm (via `corepack enable`) and Docker.
+You need Node 26 (see `.nvmrc`), pnpm (via `corepack enable`) and Docker.
 
 ```sh
 pnpm install
