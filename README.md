@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://nookling.cottage.host">Website</a> ·
+  <a href="https://nookling.cottage.host/docs">Docs</a> ·
   <a href="#run-it">Run it</a> ·
   <a href="#develop">Develop</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
@@ -27,7 +28,7 @@
   </picture>
 </p>
 
-Nookling is an open-source alternative to Intercom and Featurebase.
+Nookling is an open-source alternative to Intercom and Featurebase. The [documentation](https://nookling.cottage.host/docs) covers setup, configuration, the messenger, email and the API in full.
 
 | Module | What it does | Similar to |
 | --- | --- | --- |
@@ -54,7 +55,7 @@ curl -o .env https://raw.githubusercontent.com/cottage-host/nookling/main/.env.e
 docker compose up -d
 ```
 
-Open `APP_URL/admin` to create your workspace and owner account. The public portal is at `APP_URL/`.
+Open `APP_URL/admin` to create your workspace and owner account. The public portal is at `APP_URL/`. For a step-by-step walkthrough, see the [quickstart](https://nookling.cottage.host/docs/quickstart), and for every setting, [configuration](https://nookling.cottage.host/docs/configuration).
 
 The compose file uses the `latest` tag, which is always the newest release. To control when you move to a new monthly release, set `NOOKLING_VERSION` in `.env` to a month, such as `2026.12`. You still get that month's bug and security fixes. To upgrade, run `docker compose pull && docker compose up -d`. Migrations run on startup. See [Releases](#releases) for every tag.
 
