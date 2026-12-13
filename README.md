@@ -1,0 +1,194 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
+    <img src="assets/wordmark.svg" height="72" alt="Nookling">
+  </picture>
+</p>
+
+<p align="center">
+  A self-hosted customer communication suite: shared inbox, live chat messenger, help center, feedback boards, changelog and status page, in one Docker Compose stack.
+</p>
+
+<p align="center">
+  <a href="https://nookling.cottage.host">Website</a> ·
+  <a href="#run-it">Run it</a> ·
+  <a href="#develop">Develop</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-inbox-dark.png">
+    <img src="assets/screenshot-inbox-light.png" alt="The Nookling inbox: team inboxes, tags and priority in the list, a conversation with an internal note, quick replies and assignment history, and the customer's details and company">
+  </picture>
+</p>
+
+Nookling is an open-source alternative to Intercom and Featurebase.
+
+| Module | What it does | Similar to |
+| --- | --- | --- |
+| **Inbox and messenger** | Shared team inbox for live chat, email and portal conversations. Assignment, snooze, tags, notes, saved replies, read receipts and typing indicators. An embeddable messenger with Home, Messages, Help and News tabs and notification sounds. | Intercom |
+| **Email channel** | Each team can have its own address: email to it (over IMAP or an inbound webhook) becomes conversations in the team's inbox, and replies go out as threaded email from that address. Unread chat replies are emailed to customers who left. | Intercom / Help Scout |
+| **Help center** | Collections and articles with full-text search, reactions and a table of contents. Also available inside the messenger. | Intercom Articles |
+| **Feedback** | Boards, voting, comments, statuses, merging, moderation and email updates to voters. Includes a public roadmap. | Featurebase |
+| **Changelog** | Release notes with categories, reactions, scheduling, an RSS feed, and email to subscribers and to voters on shipped requests. | Featurebase |
+| **Status page** | Components with built-in HTTP monitors, 90-day uptime bars, incidents, maintenance windows, subscriptions, RSS and a badge. | Statuspage / Instatus |
+| **Platform** | Companies with revenue on feedback, custom domains, Slack, GitHub and Linear integrations, REST API with keys and signed webhooks, CSV import and export (contacts, posts, articles, changelog, conversations) plus a JSON backup, and OpenID Connect single sign-on for teammates and portal users. | Intercom / Featurebase |
+
+## Run it
+
+Nookling ships as a multi-arch image (`linux/amd64`, `linux/arm64`) at `ghcr.io/cottage-host/nookling`. You need Docker with Compose.
+
+```sh
+curl -O https://raw.githubusercontent.com/cottage-host/nookling/main/docker-compose.yml
+curl -o .env https://raw.githubusercontent.com/cottage-host/nookling/main/.env.example
+# edit .env: set APP_URL and SECRET_KEY (openssl rand -hex 32), plus SMTP/IMAP
+docker compose up -d
+```
+
+Open `APP_URL/admin` to create your workspace and owner account. The public portal is at `APP_URL/`.
+
+The compose file uses the `latest` tag. To stay on a release, set `NOOKLING_VERSION` in `.env` (for example `NOOKLING_VERSION=1.2.0`, or `1.2` to follow patch releases). To upgrade, run `docker compose pull && docker compose up -d`. Migrations run on startup.
+
+To build the image from source instead, clone the repository and run `docker compose up -d --build`.
+
+### Add the messenger to your site
+
+Copy the snippet from **Settings → Messenger** in the admin. It looks like this:
+
+```html
+<script>
+  window.nooklingSettings = { user_id: "123", email: "jane@example.com", name: "Jane", user_hash: "…" };
+</script>
+<script async src="https://support.example.com/widget.js"></script>
+```
+
+`user_hash` is `HMAC-SHA256(identity secret, user_id)` as hex, computed on your server. To require it, turn on **Require verification**.
+
+### Email
+
+- **System email:** set `SMTP_*`. Nookling uses it for sign-in links, invites and staff notifications, and for replies from teams without their own server.
+- **Team addresses:** in **Settings → Teams**, give each team its own address (billing@, sales@ …). Nookling checks the mailbox over IMAP and new email lands in that team's inbox. Replies go out from the address through the team's own SMTP server, or through the system server with Reply-To set to the team's address. Passwords are encrypted with `SECRET_KEY`.
+- **Inbound webhook:** instead of IMAP, set `INBOUND_EMAIL_SECRET` and point your provider's inbound webhook at `APP_URL/api/email/inbound?secret=…`. Each email goes to the team whose address it was sent to.
+
+### Single sign-on
+
+In **Settings → Security**, enter your OpenID Connect provider's issuer URL, client ID and secret. Register the redirect URI shown there with your provider. This works with Authentik, Keycloak, Pocket ID, Authelia, Zitadel, Google Workspace, Microsoft Entra and others. If the provider goes down while password sign-in is turned off, set `ALLOW_PASSWORD_LOGIN=true` and restart.
+
+### API and webhooks
+
+Create keys and webhook endpoints in **Settings → API & webhooks**. The API reference is in the admin, and the OpenAPI document is at `APP_URL/api/v1/openapi.json`.
+
+### Slack
+
+1. Set `APP_URL` to your public https address. Slack only sends events to https URLs.
+2. In **Settings → Integrations → Slack**, copy the app manifest.
+3. At api.slack.com/apps, choose **Create New App → From a manifest**, pick your workspace and paste the manifest.
+4. Copy the Client ID, Client secret and Signing secret from the app's Basic Information page into Nookling and save.
+5. Click **Add to Slack** and approve.
+6. Pick a channel for each event. Public channels are joined automatically. For a private channel, run `/invite @Nookling` in it first. **Send test message** checks the setup.
+
+Teammates can answer customers by replying in a conversation's Slack thread. Their Slack email must match their Nookling account.
+
+### GitHub and Linear
+
+- **GitHub:** in **Settings → Integrations → GitHub**, paste a fine-grained personal access token with *Issues: read and write* (a GitHub App installation token also works) and pick a default repository. In the repository's **Settings → Webhooks**, add the payload URL and secret shown on the page, with content type `application/json` and the *Issues* and *Pull requests* events.
+- **Linear:** in **Settings → Integrations → Linear**, paste a personal API key and pick a default team. In Linear's **Settings → API → Webhooks**, add the URL shown for *Issues* events, then paste Linear's signing secret back into the page.
+
+Teammates can then create or link issues from a feedback post or a conversation. When every issue linked to a post is done, the post moves to the status you mapped (by default *Complete*), and voters get the usual status email. If your server can't receive webhooks, leave the 10-minute check on. `GITHUB_API_URL` and `LINEAR_API_URL` point the integrations at GitHub Enterprise or a proxy.
+
+### Custom domains
+
+Serve the public parts on your own hostnames, like Featurebase or Intercom help centers do:
+
+| Domain | Serves |
+| --- | --- |
+| `help.acme.com` | Help center at `/`, articles at `/articles/…` |
+| `feedback.acme.com` | Feedback boards, roadmap and changelog |
+| `status.acme.com` | Status page at `/`, incidents at `/incidents/…` |
+
+1. In **Settings → Custom domains**, add the hostname and choose what it serves.
+2. At your DNS provider, create a `CNAME` from that hostname to `APP_URL`'s host (or an `A` record to its IP).
+3. Click **Check DNS**. Nookling resolves the name and requests `http(s)://<domain>/api/health` with a random token, so a domain is only marked verified when it really reaches this install.
+
+The admin stays on `APP_URL` (`/admin` on a custom domain redirects there), and `/api` works on every host. Emails, RSS feeds and API `url` fields link to the verified domain for each area. Portal sign-in works on custom domains: cookies are host-only, magic links come back to the domain they were requested on, and SSO runs through `APP_URL`'s callback and then hands the session back.
+
+**HTTPS with the bundled Caddy.** Point DNS for `APP_URL`'s host and your custom domains at the server, set `TRUST_PROXY=true` in `.env`, then run:
+
+```sh
+docker compose --profile caddy up -d
+```
+
+Caddy (`deploy/Caddyfile`) listens on ports 80 and 443 and gets certificates on demand. Before it requests one, it asks `GET /api/domains/tls-check?domain=…`, which only answers `200` for `APP_URL`'s host and verified custom domains. Plain HTTP serves only `/api/health` (for the domain check) and redirects everything else to HTTPS. If Caddy runs on ports 80/443, drop the app's own `ports:` mapping or bind it to `127.0.0.1`.
+
+**Using nginx, Traefik or another proxy.** Forward each custom domain to the app with the original `Host` header, plus `X-Forwarded-Proto`, and set `TRUST_PROXY=true`. Only set it when the app can't be reached except through the proxy, because it makes Nookling trust `X-Forwarded-Host` and `X-Forwarded-Proto`. You'll need a certificate for each domain: list them in your proxy, or use its ACME support. nginx:
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name help.acme.com status.acme.com feedback.acme.com;
+  ssl_certificate     /etc/letsencrypt/live/acme/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/acme/privkey.pem;
+  location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;     # websockets (/ws)
+    proxy_set_header Connection "upgrade";
+  }
+}
+```
+
+Traefik (labels on the `app` service):
+
+```yaml
+labels:
+  - traefik.http.routers.nookling.rule=Host(`support.acme.com`) || Host(`help.acme.com`) || Host(`status.acme.com`)
+  - traefik.http.routers.nookling.tls.certresolver=letsencrypt
+  - traefik.http.services.nookling.loadbalancer.server.port=3000
+```
+
+If `APP_URL` uses `https://`, custom domains must use HTTPS too, because session cookies are marked `Secure`.
+
+## Develop
+
+Requirements: Node 24, pnpm and Docker.
+
+```sh
+pnpm install
+docker compose -f docker-compose.dev.yml -p nookling-dev up -d   # Postgres on :5434, Mailpit on :8026
+pnpm --filter @nookling/server dev      # API on :3000 (reads ../../.env)
+pnpm --filter @nookling/web dev         # admin + portal on :5173, proxies /api and /ws
+pnpm --filter @nookling/widget dev      # rebuilds the messenger on change
+```
+
+Layout:
+
+- `apps/server`: Hono API, WebSockets, Drizzle (Postgres) and background workers (email, monitors, snoozes)
+- `apps/web`: React admin (`/admin`) and public portal (`/`)
+- `apps/widget`: the embeddable messenger (a tiny loader plus a Preact iframe app)
+
+After changing `apps/server/src/db/schema.ts`, run `pnpm db:generate`. Migrations run automatically on startup.
+
+The owl is drawn once, in `apps/widget/src/shared/owl.ts` (launcher, admin rail and animations). After changing it, run `node scripts/build-icons.ts /tmp/icon.svg` to rewrite the static SVG icons, then render the PNGs from the large copy, e.g. on macOS: `sips -s format png /tmp/icon.svg --resampleWidth 512 --out apps/web/public/icons/icon-512.png` (also 192 and 180 for `apple-touch-icon.png`).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security issue, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## Releases
+
+Releases follow [semantic versioning](https://semver.org). Maintainers cut one by pushing a tag:
+
+```sh
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+The release workflow checks the build, publishes `ghcr.io/cottage-host/nookling` tagged `1.2.0`, `1.2`, `1` and `latest`, and creates a GitHub release with generated notes. A tag with a suffix, such as `v1.3.0-rc.1`, is published as a prerelease and doesn't move `latest`. Every push to `main` also publishes an `edge` image.
+
+## License
+
+[AGPL-3.0](LICENSE). You can self-host, modify and share it. If you run a modified version as a service, you must make your source available to its users.

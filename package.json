@@ -1,0 +1,21 @@
+{
+  "name": "nookling",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "Self-hosted customer communication suite: inbox, messenger, help center, feedback, changelog and status page.",
+  "homepage": "https://nookling.cottage.host",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cottage-host/nookling.git"
+  },
+  "bugs": "https://github.com/cottage-host/nookling/issues",
+  "type": "module",
+  "packageManager": "pnpm@12.9.1",
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter ./apps/* dev",
+    "build": "pnpm --filter @nookling/widget build && pnpm --filter @nookling/web build && pnpm --filter @nookling/server build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @nookling/server db:generate"
+  }
+}

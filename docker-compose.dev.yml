@@ -1,0 +1,16 @@
+# Local development services only. See docker-compose.yml for the full stack.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: inglenook
+      POSTGRES_PASSWORD: inglenook
+      POSTGRES_DB: inglenook
+    ports: ["127.0.0.1:5434:5432"]
+    volumes: [pgdata-dev:/var/lib/postgresql/data]
+  # Catches outgoing mail: http://localhost:8026
+  mailpit:
+    image: axllent/mailpit:v1.34
+    ports: ["127.0.0.1:1026:1025", "127.0.0.1:8026:8025"]
+volumes:
+  pgdata-dev:

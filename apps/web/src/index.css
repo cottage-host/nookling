@@ -1,0 +1,174 @@
+@import "tailwindcss";
+@import "@fontsource-variable/schibsted-grotesk";
+
+/* `dark:` follows the app's data-theme (set by the portal and admin layouts), not the OS. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Nookling design tokens.
+ * Pine + brass on a cool paper ground. One family (Schibsted Grotesk) for everything;
+ * hierarchy comes from weight and size, not extra typefaces.
+ * `--brand` is overridden at runtime from workspace settings (portal + widget), and so are the
+ * staff app's accent and greys (see lib/accent.ts).
+ */
+@theme {
+  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #17201b;
+  --color-ink-2: #3d4842;
+  --color-muted: #6b746f;
+  --color-faint: #9aa29d;
+  --color-line: #e3e6e2;
+  --color-line-2: #d3d8d3;
+  --color-paper: #f7f8f6;
+  --color-card: #ffffff;
+  /* The staff app's accent. With another brand colour, lib/accent.ts overrides these and the greys. */
+  --color-pine: #1f5e4a;
+  --color-pine-dark: #164536;
+  --color-pine-wash: #e8f0ec;
+  --color-on-pine: #ffffff;
+  --color-brass: #b8860b;
+  --color-brass-wash: #fbf3df;
+  --color-danger: #b42318;
+  --color-danger-wash: #fdecea;
+  --color-brand: var(--brand, #2563eb);
+  /* Readable text on the brand colour; PortalLayout sets --brand-fg from the brand's luminance. */
+  --color-on-brand: var(--brand-fg, #ffffff);
+  /* The raw brand colour for large fills (portal hero band); not lifted in dark mode. */
+  --color-brand-band: var(--brand, #2563eb);
+  /* Admin frame: the tinted ground the floating panels sit on. */
+  --color-frame: #e9ece8;
+  --color-frame-2: #dfe3de;
+  /* Internal notes: the yellow of a sticky note. */
+  --color-note: #fdf6d8;
+  --color-note-line: #e8cf72;
+  --color-note-chip: #f3e2a0;
+  --color-note-chip-hover: #ecd68a;
+  --color-note-ink: #6b540a;
+  --color-note-strong: #8a6d0b;
+  --color-note-strong-hover: #6b540a;
+  /* Code and terminal blocks stay dark in both themes. */
+  --color-console: #17201b;
+  --radius-panel: 14px;
+  --shadow-panel: 0 0 0 1px rgba(23, 32, 27, 0.05), 0 1px 2px rgba(23, 32, 27, 0.04);
+  --shadow-pop: 0 0 0 1px rgba(23, 32, 27, 0.06), 0 16px 40px -12px rgba(23, 32, 27, 0.28);
+}
+
+:root {
+  color: var(--color-ink);
+  background: var(--color-paper);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * Default keyboard focus ring. In the base layer so component utilities
+ * (focus:outline-none, focus:ring-*, focus-within:*) override it: text fields style
+ * their own focus with a border and ring instead of an offset outline.
+ */
+/* Dropdown arrow for the styled <Select>. A utility (not an arbitrary class) so class merging can't split it. */
+@utility select-chevron {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b746f' stroke-width='2'><path d='m6 9 6 6 6-6'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Rendered markdown (articles, posts, changelog, messages). */
+.prose-ink { line-height: 1.65; overflow-wrap: anywhere; }
+.prose-ink > * + * { margin-top: 0.85em; }
+.prose-ink h1 { font-size: 1.6em; font-weight: 700; letter-spacing: -0.015em; margin-top: 1.4em; }
+.prose-ink h2 { font-size: 1.3em; font-weight: 650; letter-spacing: -0.01em; margin-top: 1.4em; }
+.prose-ink h3 { font-size: 1.1em; font-weight: 650; margin-top: 1.2em; }
+.prose-ink a { color: var(--color-brand); text-decoration: underline; text-underline-offset: 2px; }
+.prose-ink ul { list-style: disc; padding-left: 1.4em; }
+.prose-ink ol { list-style: decimal; padding-left: 1.4em; }
+.prose-ink li + li { margin-top: 0.25em; }
+.prose-ink blockquote { border-left: 3px solid var(--color-line-2); padding-left: 1em; color: var(--color-ink-2); }
+.prose-ink code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; background: #eef1ee; padding: 0.1em 0.35em; border-radius: 4px; }
+.prose-ink pre { background: #17201b; color: #e9eee9; padding: 1em; border-radius: 8px; overflow-x: auto; }
+.prose-ink pre code { background: none; padding: 0; color: inherit; }
+.prose-ink img, .prose-ink video { border-radius: 8px; max-width: 100%; }
+.prose-ink iframe { width: 100%; aspect-ratio: 16/9; border-radius: 8px; }
+.prose-ink hr { border-color: var(--color-line); }
+.prose-ink table { border-collapse: collapse; width: 100%; font-size: 0.95em; }
+.prose-ink th, .prose-ink td { border: 1px solid var(--color-line); padding: 0.4em 0.6em; text-align: left; }
+.prose-ink > :first-child { margin-top: 0; }
+
+/* Rich text editor (components/editor/RichEditor.tsx): WYSIWYG over Markdown, styled like the rendered result. */
+.rich-editor { white-space: pre-wrap; caret-color: var(--color-ink); }
+.rich-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--color-faint); float: left; height: 0; pointer-events: none; }
+.rich-editor li > p { margin: 0; }
+.rich-editor img.ProseMirror-selectednode { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+
+/*
+ * Dark theme. The portal (PortalLayout, feedback embed) and the staff app (AdminApp) each set
+ * data-theme on <html> from their own preference while mounted; see lib/theme.ts. Pages
+ * outside both (the messenger widget is separate) never get the attribute and stay light.
+ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ink: #e6ebe7;
+  --color-ink-2: #c2cbc5;
+  --color-muted: #98a29c;
+  --color-faint: #717b75;
+  --color-line: #29312c;
+  --color-line-2: #3a443e;
+  --color-paper: #101512;
+  --color-card: #171d19;
+  --color-pine: #2f7a61;
+  --color-pine-dark: #256650;
+  --color-pine-wash: #1b2b24;
+  --color-on-pine: #ffffff;
+  --color-brass: #e2b54f;
+  --color-brass-wash: #2b2414;
+  --color-danger: #f0766b;
+  --color-danger-wash: #3a1e1b;
+  /* Lift the workspace brand color so links stay legible on dark surfaces. */
+  --color-brand: color-mix(in oklab, var(--brand, #2563eb) 84%, white);
+  /* Admin frame: darker than the panels, so they still float. */
+  --color-frame: #0b0f0d;
+  --color-frame-2: #151b17;
+  --color-note: #26210f;
+  --color-note-line: #5a4a1c;
+  --color-note-chip: #41361a;
+  --color-note-chip-hover: #4d401e;
+  --color-note-ink: #ecd07a;
+  --color-note-strong: #9a7a14;
+  --color-note-strong-hover: #876a10;
+  --color-console: #0b0f0d;
+  --shadow-panel: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 16px 40px -12px rgba(0, 0, 0, 0.7);
+}
+html[data-theme="dark"] .prose-ink code { background: #242c27; }
+html[data-theme="dark"] .prose-ink pre { background: #0b0f0d; border: 1px solid var(--color-line); }
+
+/* Drawers and sheets on small screens (kit Overlay). */
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes slide-in-left {
+  from { transform: translateX(-100%); }
+}
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-[slide-in"], [class*="animate-[fade-in"] { animation: none !important; }
+}
+@keyframes slide-in-up {
+  from { transform: translateY(100%); }
+}
+@keyframes slide-in-down {
+  from { transform: translateY(-100%); }
+}

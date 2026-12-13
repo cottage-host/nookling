@@ -1,0 +1,30 @@
+# Caddy in front of Nookling: automatic HTTPS for APP_URL's host and for every verified custom domain.
+# Used by `docker compose --profile caddy up -d` (see README → Custom domains). Set TRUST_PROXY=true in .env.
+{
+	# Optional, recommended: a contact address for Let's Encrypt / ZeroSSL expiry notices.
+	# email you@example.com
+
+	# Certificates are issued on the first HTTPS request for a hostname, but only if Nookling says yes:
+	# 200 for APP_URL's host and verified custom domains, 404 for anything else.
+	on_demand_tls {
+		ask http://app:3000/api/domains/tls-check
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy app:3000
+}
+
+http:// {
+	# "Check DNS" in Settings → Custom domains probes this over plain HTTP, before a certificate exists.
+	handle /api/health {
+		reverse_proxy app:3000
+	}
+	handle {
+		redir https://{host}{uri} permanent
+	}
+}

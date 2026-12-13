@@ -1,0 +1,61 @@
+# Nookling: support inbox, live chat, help center, feedback, changelog and status page.
+# 1. Copy .env.example to .env and fill it in (at minimum APP_URL and SECRET_KEY)
+# 2. docker compose up -d
+# 3. Open APP_URL/admin to create your workspace.
+services:
+  app:
+    image: ghcr.io/cottage-host/nookling:${NOOKLING_VERSION:-latest}
+    # `docker compose up -d --build` builds from source instead (needs a clone of the repository).
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://inglenook:${POSTGRES_PASSWORD:-inglenook}@postgres:5432/inglenook
+      # The container always listens on 3000; PORT in .env only picks the host port.
+      PORT: "3000"
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - uploads:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Optional HTTPS proxy for APP_URL and custom domains (help.acme.com, …): on-demand certificates,
+  # approved by /api/domains/tls-check. Opt in with `docker compose --profile caddy up -d`
+  # and set TRUST_PROXY=true in .env. See deploy/Caddyfile.
+  caddy:
+    image: caddy:2
+    profiles: ["caddy"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: inglenook
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-inglenook}
+      POSTGRES_DB: inglenook
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inglenook"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,18 @@
+import { startOutboxWorker } from "./services/email.js";
+import { startEmailWorkers } from "./services/email-channel.js";
+import { startInboxJobs } from "./services/inbox-jobs.js";
+import { startMonitorWorker } from "./services/monitor.js";
+import { startWebhookWorker } from "./services/webhooks/delivery.js";
+import { startPushDispatcher } from "./services/push.js";
+import { startIssueSyncWorker } from "./services/integrations/issues/service.js";
+
+/** Background jobs, run in-process alongside the HTTP server. */
+export function startWorkers() {
+  startOutboxWorker();
+  startEmailWorkers();
+  startInboxJobs();
+  startMonitorWorker();
+  startWebhookWorker();
+  startIssueSyncWorker();
+  startPushDispatcher();
+}

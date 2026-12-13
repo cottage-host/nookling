@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Messenger test page</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 40px; background: #f4f2ee; color: #222; max-width: 720px; }
+      h1 { margin: 0 0 8px; font-size: 24px; }
+      p { color: #666; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+      button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+      input { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid #ccc; }
+      pre { background: #fff; padding: 12px; border-radius: 8px; font-size: 12px; max-height: 200px; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>Messenger test page</h1>
+    <p>A fake host website. It loads <code>/widget.js</code> exactly like a customer site would.</p>
+
+    <div class="row">
+      <button onclick="Nookling('show')">show()</button>
+      <button onclick="Nookling('hide')">hide()</button>
+      <button onclick="Nookling('showMessages')">showMessages()</button>
+      <button onclick="Nookling('showNewMessage', 'Hi! I have a question about billing')">showNewMessage(prefill)</button>
+      <button onclick="Nookling('showArticle', document.getElementById('slug').value)">showArticle(slug)</button>
+      <input id="slug" placeholder="article slug" value="getting-started" />
+    </div>
+    <div class="row">
+      <input id="uid" placeholder="user_id" value="demo-user-1" />
+      <input id="email" placeholder="email" value="demo@example.com" />
+      <input id="name" placeholder="name" value="Dana Demo" />
+      <input id="hash" placeholder="user_hash (if enforced)" />
+      <button onclick="Nookling('update', { user_id: uid.value, email: email.value, name: name.value, user_hash: hash.value || undefined, plan: 'pro' })">update(identify)</button>
+      <button onclick="Nookling('shutdown')">shutdown()</button>
+      <button onclick="Nookling('boot', {})">boot()</button>
+      <button onclick="log('visitorId: ' + Nookling('getVisitorId'))">getVisitorId()</button>
+    </div>
+    <pre id="log"></pre>
+
+    <script>
+      function log(s) { document.getElementById("log").textContent += s + "\n"; }
+      window.nooklingSettings = { page: "test" };
+      // Queue stub so calls work before the script loads.
+      (function () { var w = window; if (typeof w.Nookling !== "function") { var i = function () { i.q.push(arguments); }; i.q = []; w.Nookling = i; } })();
+      Nookling("onShow", function () { log("onShow"); });
+      Nookling("onHide", function () { log("onHide"); });
+      Nookling("onUnreadCountChange", function (n) { log("unread: " + n); });
+    </script>
+    <script async src="/widget.js"></script>
+  </body>
+</html>

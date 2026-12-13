@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nookling</title>
+    <script>
+      // One-time move of saved preferences from before the rename (inglenook… keys → nookling…).
+      try {
+        for (var i = localStorage.length - 1; i >= 0; i--) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf("inglenook") === 0) {
+            var nk = "nookling" + k.slice(9);
+            if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+            localStorage.removeItem(k);
+          }
+        }
+      } catch (e) {}
+      // Apply the saved light/dark theme before first paint (see src/lib/theme.ts).
+      try {
+        var p = location.pathname, admin = p === "/admin" || p.indexOf("/admin/") === 0;
+        var t = localStorage.getItem(admin ? "nookling-admin-theme" : "nookling-theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        // The feedback embed takes its theme from the host page, so leave it to React.
+        if (p.indexOf("/embed/") !== 0) document.documentElement.dataset.theme = t;
+        // The brand palette from last time (src/lib/accent.ts), so the page doesn't flash pine.
+        localStorage.removeItem("nookling-admin-palette");
+        var pal = localStorage.getItem("nookling-palette");
+        if (pal) {
+          var st = document.createElement("style");
+          st.setAttribute("data-brand-palette", "");
+          st.textContent = pal;
+          document.head.appendChild(st);
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

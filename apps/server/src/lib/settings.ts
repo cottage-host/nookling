@@ -1,0 +1,182 @@
+import { eq } from "drizzle-orm";
+import { db, schema } from "../db/index.js";
+import { randomToken } from "./crypto.js";
+
+/** Defaults for every settings key. Stored values are shallow-merged over these. */
+export const defaults = {
+  workspace: {
+    name: "Nookling",
+    logoUrl: null as string | null,
+    /** Accent used across portal + widget. */
+    brandColor: "#2563eb",
+    /** Public portal modules. */
+    modules: { help: true, feedback: true, roadmap: true, changelog: true, status: true },
+    timezone: "UTC",
+    setupComplete: false,
+  },
+  widget: {
+    color: null as string | null, // falls back to brandColor
+    greetingTitle: "Hi there 👋",
+    greetingSubtitle: "How can we help?",
+    /** Expected reply time shown to visitors. */
+    replyTime: "minutes" as "minutes" | "hour" | "day" | "custom",
+    replyTimeCustom: "",
+    position: "right" as "left" | "right",
+    /** Messenger colors: light, dark, or follow the visitor's system setting. */
+    theme: "light" as "light" | "dark" | "system",
+    /** GIF picker in the messenger composer, powered by KLIPY (needs an app key from partner.klipy.com). */
+    gifs: false,
+    /** KLIPY app key. Public by design: KLIPY requires searches to come from the visitor's browser. */
+    klipyAppKey: "",
+    showHelp: true,
+    showNews: true,
+    /** Tickets tab and the "Create a ticket" home card (still needs a customer ticket type). */
+    showTickets: true,
+    /** Home card with the status page summary, plus a heads-up before starting a conversation during an incident. */
+    showStatus: true,
+    /** Home card with trending feature requests from the feedback boards. */
+    showFeedback: true,
+    /** Ask anonymous visitors for their email to get notified of replies. */
+    askEmail: true,
+    sounds: true,
+    /** Who sees the messenger on your own portal: everyone, only signed-in customers, or nobody. */
+    portal: "everyone" as "everyone" | "signed-in" | "off",
+    /** Hide the launcher entirely (open via API only). */
+    hideLauncher: false,
+    /** Allowed origins for the widget (empty = any). */
+    allowedOrigins: [] as string[],
+    /** Show agent avatars + names in the header. */
+    showTeam: true,
+    /** Home screen background (the messenger's backdrop/ module draws it). */
+    background: {
+      style: "gradient" as "solid" | "gradient" | "pattern" | "image" | "animated",
+      /** Second gradient colour; null = a lighter shade of the messenger colour. */
+      color2: null as string | null,
+      pattern: "dots" as "dots" | "grid" | "stripes" | "waves" | "rings" | "confetti",
+      imageUrl: null as string | null,
+      /** Halftone dots on the animated background. */
+      dots: true,
+      /** Fade into the page below the header. */
+      fade: true,
+      text: "auto" as "auto" | "light" | "dark",
+    },
+    /** Offline follow-up: email unread agent replies after N minutes. 0 disables. */
+    emailUnreadAfterMinutes: 5,
+  },
+  identity: {
+    /** Require user_hash for identified users (Intercom-style identity verification). */
+    enforce: false,
+    secret: "" as string,
+  },
+  email: {
+    /** Name shown in From (address comes from SMTP_FROM). */
+    fromName: null as string | null,
+    /** Append footer to outgoing replies. */
+    signature: "",
+    /** Auto-reply to new inbound emails. */
+    autoReply: false,
+    autoReplyBody: "Thanks for reaching out! We've received your message and will get back to you soon.",
+  },
+  feedback: {
+    /** Require team approval of new posts before they're public. */
+    requireApproval: false,
+    allowAnonymousVoting: false,
+    defaultSort: "trending" as "trending" | "top" | "new",
+  },
+  status: {
+    title: "System status",
+    /** Auto-create incidents when a monitor fails. */
+    autoIncidents: true,
+    /** Start component groups collapsed on the public page (groups with a problem still open). */
+    collapseGroups: false,
+    /** Show the 90-day uptime bars and percentages (for components that have uptime turned on). */
+    showUptime: true,
+  },
+  /** OIDC single sign-on (see services/oidc.ts). Client secrets never leave the server. */
+  sso: {
+    team: {
+      enabled: false,
+      issuer: "",
+      clientId: "",
+      clientSecret: "",
+      scopes: "openid email profile",
+      buttonLabel: "Sign in with SSO",
+      /** Lowercase email domains allowed to sign in; empty = any. */
+      allowedDomains: [] as string[],
+      trustUnverifiedEmail: false,
+      /** Just-in-time provisioning of unknown teammates. */
+      jitProvisioning: false,
+      defaultRole: "agent" as "admin" | "agent",
+      /** Optional: members of this group (in this claim) get the admin role. */
+      adminGroupClaim: "",
+      adminGroupValue: "",
+      /** Disable password login for everyone but the owner. */
+      requireSso: false,
+    },
+    portal: {
+      enabled: false,
+      issuer: "",
+      clientId: "",
+      clientSecret: "",
+      scopes: "openid email profile",
+      buttonLabel: "Sign in with SSO",
+      allowedDomains: [] as string[],
+      trustUnverifiedEmail: false,
+      /** Hide magic-link/password sign-in on the portal. */
+      ssoOnly: false,
+    },
+  },
+};
+
+export type Settings = typeof defaults;
+export type SettingsKey = keyof Settings;
+
+const cache = new Map<string, unknown>();
+
+export async function getSetting<K extends SettingsKey>(key: K): Promise<Settings[K]> {
+  if (cache.has(key)) return cache.get(key) as Settings[K];
+  const row = await db.query.settings.findFirst({ where: eq(schema.settings.key, key) });
+  let value = { ...defaults[key], ...((row?.value as object) ?? {}) } as Settings[K];
+  if (key === "identity" && !(value as Settings["identity"]).secret) {
+    value = { ...(value as Settings["identity"]), secret: randomToken(24) } as Settings[K];
+    await setSetting(key, value);
+  }
+  cache.set(key, value);
+  return value;
+}
+
+export async function setSetting<K extends SettingsKey>(key: K, patch: Partial<Settings[K]>): Promise<Settings[K]> {
+  const current = cache.get(key) ?? (await db.query.settings.findFirst({ where: eq(schema.settings.key, key) }))?.value ?? {};
+  const value = { ...defaults[key], ...(current as object), ...patch } as Settings[K];
+  await db
+    .insert(schema.settings)
+    .values({ key, value })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+  cache.set(key, value);
+  return value;
+}
+
+export async function getAllSettings() {
+  const keys = Object.keys(defaults) as SettingsKey[];
+  const out = {} as Settings;
+  for (const k of keys) (out as Record<string, unknown>)[k] = await getSetting(k);
+  // SSO config (incl. client secrets) is served only through the admin-only /api/auth/sso endpoints.
+  delete (out as Partial<Settings>).sso;
+  return out;
+}
+
+/** Subset safe to expose publicly (portal + widget). */
+export async function publicSettings() {
+  const [workspace, widget, feedback, status] = await Promise.all([
+    getSetting("workspace"),
+    getSetting("widget"),
+    getSetting("feedback"),
+    getSetting("status"),
+  ]);
+  return {
+    workspace: { name: workspace.name, logoUrl: workspace.logoUrl, brandColor: workspace.brandColor, modules: workspace.modules },
+    widget: { ...widget, allowedOrigins: undefined, color: widget.color ?? workspace.brandColor },
+    feedback: { allowAnonymousVoting: feedback.allowAnonymousVoting, defaultSort: feedback.defaultSort },
+    status: { title: status.title },
+  };
+}
