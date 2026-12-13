@@ -1,4 +1,4 @@
-import { owlCss, owlSvg } from "../shared/owl";
+import { owlCss } from "../shared/owl";
 
 /** Styles for the launcher, messenger frame and notification snippets (inside a shadow root). */
 export const css = /* css */ `
@@ -284,8 +284,6 @@ ${owlCss(".launcher", { hover: ".root.ready .launcher:hover" })}
 `;
 
 export const icons = {
-  // The Nookling owl in the launcher colour; its eyes and beak let the launcher colour show through.
-  chat: owlSvg({ body: "currentColor", eyes: "var(--ing-color)", pupils: "currentColor" }, { size: 36 }),
   chevron: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9.5l6 6 6-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   send: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   x: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,

@@ -22,6 +22,7 @@ export type WidgetSettings = {
   askEmail: boolean;
   sounds: boolean;
   hideLauncher: boolean;
+  launcherIcon?: string;
   showTeam: boolean;
   /** Home screen background. Missing on servers older than the setting. */
   background?: Partial<BackdropSettings>;

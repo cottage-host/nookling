@@ -57,6 +57,13 @@
       "when": 1797152767609,
       "tag": "0007_tracker_tickets",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797189292782,
+      "tag": "0008_status_suppressions",
+      "breakpoints": true
     }
   ]
 }

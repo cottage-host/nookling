@@ -672,6 +672,22 @@ export const subscribers = pgTable(
   (t) => [uniqueIndex("subscribers_email_topic_idx").on(t.email, t.topic)],
 );
 
+/**
+ * Addresses that unsubscribed themselves (the link in an email). The API's subscribe and sync skip
+ * them, so syncing a user list can't override someone opting out; signing up again on the page and
+ * confirming lifts it.
+ */
+export const subscriberSuppressions = pgTable(
+  "subscriber_suppressions",
+  {
+    id: id(),
+    email: text("email").notNull(),
+    topic: text("topic", { enum: ["changelog", "status"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("subscriber_suppressions_email_topic_idx").on(t.email, t.topic)],
+);
+
 /* ───────────────────────── Status page ───────────────────────── */
 
 export const componentStatusEnum = pgEnum("component_status", [

@@ -10,6 +10,7 @@
  *  - exposes `window.Nookling(command, ...args)`.
  */
 import { css, icons } from "./styles";
+import { isLauncherIcon, launcherIconSvg, type LauncherIcon } from "../shared/launcher-icons";
 import { playSound, unlockAudio, unlockOnFirstGesture } from "../shared/sounds";
 import type { BootInfo, Dist, FrameView, HostSettings, NotifyPayload, ToFrame, ToLoader } from "../shared/protocol";
 
@@ -39,6 +40,12 @@ declare global {
     null;
   const appOrigin = script?.src ? new URL(script.src, location.href).origin : location.origin;
 
+  /**
+   * Preview mode (the staff app's messenger settings): no visitor, nothing stored, opens on its own,
+   * and Nookling("preview", draftSettings) restyles it live.
+   */
+  const preview = (window.nooklingSettings as { preview?: unknown } | undefined)?.preview === true;
+
   /* ───────────── token persistence (host page, first party) ───────────── */
   const storageKey = `nookling:${appOrigin}:token`;
   const cookieName = `nk_wt_${hash(appOrigin)}`;
@@ -49,6 +56,7 @@ declare global {
     return h.toString(36);
   }
   function readToken(): string | null {
+    if (preview) return null;
     try {
       // Carry a visitor over from before the rename, so they keep their conversations.
       const legacyKey = `inglenook:${appOrigin}:token`;
@@ -62,6 +70,7 @@ declare global {
     return m ? decodeURIComponent(m[1]) : null;
   }
   function writeToken(token: string) {
+    if (preview) return;
     try {
       localStorage.setItem(storageKey, token);
     } catch {}
@@ -69,6 +78,7 @@ declare global {
     document.cookie = `${cookieName}=${encodeURIComponent(token)}; Max-Age=${270 * 86400}; Path=/; SameSite=Lax${secure}`;
   }
   function clearToken() {
+    if (preview) return;
     try {
       localStorage.removeItem(storageKey);
     } catch {}
@@ -94,6 +104,7 @@ declare global {
   let host: HTMLDivElement | null = null;
   let root: HTMLDivElement;
   let launcher: HTMLButtonElement;
+  let shownIcon: LauncherIcon | null = null;
   let badge: HTMLSpanElement;
   let frameWrap: HTMLDivElement;
   let iframe: HTMLIFrameElement;
@@ -117,7 +128,8 @@ declare global {
     launcher.className = "launcher";
     launcher.setAttribute("aria-label", "Open messenger");
     launcher.setAttribute("aria-expanded", "false");
-    launcher.innerHTML = `<span class="icon icon-open">${icons.chat}</span><span class="icon icon-close">${icons.chevron}</span>`;
+    launcher.innerHTML = `<span class="icon icon-open">${launcherIconSvg("owl")}</span><span class="icon icon-close">${icons.chevron}</span>`;
+    shownIcon = "owl";
     badge = document.createElement("span");
     badge.className = "badge";
     badge.setAttribute("aria-hidden", "true");
@@ -133,7 +145,7 @@ declare global {
     iframe = document.createElement("iframe");
     iframe.title = "Messenger";
     iframe.setAttribute("allow", "clipboard-write; autoplay");
-    iframe.src = `${appOrigin}/widget/frame.html#origin=${encodeURIComponent(location.origin)}`;
+    iframe.src = `${appOrigin}/widget/frame.html#origin=${encodeURIComponent(location.origin)}${preview ? "&preview=1" : ""}`;
     frameWrap.appendChild(iframe);
 
     notesEl = document.createElement("div");
@@ -155,6 +167,13 @@ declare global {
     root.classList.toggle("theme-dark", info?.theme === "dark");
     root.classList.toggle("theme-system", info?.theme === "system");
     if (info) {
+      // The launcher only shows once booted, so swapping the icon here never flashes the default.
+      const icon = isLauncherIcon(info.launcherIcon) ? info.launcherIcon : "owl";
+      if (icon !== shownIcon) {
+        const slot = launcher.querySelector(".icon-open");
+        if (slot) slot.innerHTML = launcherIconSvg(icon);
+        shownIcon = icon;
+      }
       root.style.setProperty("--ing-color", info.color);
       root.style.setProperty("--ing-fg", contrastText(info.color));
     }
@@ -204,7 +223,7 @@ declare global {
         setUnread(info.unreadCount);
         if (pendingNav) post({ type: "navigate", target: pendingNav });
         pendingNav = null;
-        if (pendingOpen) show();
+        if (pendingOpen || (preview && !window.Nookling?.booted)) show();
         pendingOpen = false;
         setBooted(true);
         break;
@@ -540,6 +559,10 @@ declare global {
       listeners.unread.push(cb as Callback);
     },
     getVisitorId: () => info?.contactId ?? null,
+    /** Preview mode only: messenger settings to show instead of the saved ones. */
+    preview: (draft) => {
+      if (preview && draft && typeof draft === "object") post({ type: "preview", settings: draft as Record<string, unknown> });
+    },
   };
 
   const queued = Array.from((window.Nookling?.q ?? []) as ArrayLike<unknown>[]).map((a) => Array.from(a));

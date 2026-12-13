@@ -9,8 +9,22 @@ import { CreateTicketCard, RecentTicketsCard } from "./Tickets";
 import { StatusCard, ongoing, useStatusSummary } from "./Status";
 import { FeedbackCard } from "./Feedback";
 
-function greeting(title: string, name: string | null) {
-  const first = name?.trim().split(/\s+/)[0];
+/**
+ * Fills in the greeting: {first_name} and {name}, each with an optional fallback for visitors whose
+ * name isn't known ({first_name|there}). Greetings written before placeholders existed still
+ * swap "there" for the first name.
+ */
+export function greeting(title: string, name: string | null) {
+  const full = name?.trim() || "";
+  const first = full.split(/\s+/)[0] ?? "";
+  const placeholder = /\{\s*(first_name|name)\s*(?:\|([^}]*))?\}/gi;
+  if (placeholder.test(title))
+    return title
+      .replace(placeholder, (_, key: string, fallback = "") => (key.toLowerCase() === "name" ? full : first) || fallback.trim())
+      // An empty placeholder ("Welcome back, {first_name}.") shouldn't leave ", ." behind.
+      .replace(/[,\s]+([.!?])/g, "$1")
+      .replace(/\s{2,}/g, " ")
+      .trim();
   if (!first) return title;
   return /\bthere\b/i.test(title) ? title.replace(/\bthere\b/i, first) : title;
 }
