@@ -1,6 +1,6 @@
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Inbox, Lightbulb, Megaphone, Activity, Users, Settings, LogOut, ExternalLink, Moon, BarChart3, Check, Monitor, PowerOff, Sun, SunMoon } from "lucide-react";
+import { BookOpen, Inbox, Lightbulb, Megaphone, Activity, Users, Settings, LogOut, ExternalLink, Moon, BarChart3, Check, Monitor, PowerOff, Sun, SunMoon, Workflow } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { type PublicSettings, useMe, usePublicSettings } from "@/lib/session";
@@ -21,6 +21,7 @@ const nav: { to: string; label: string; icon: typeof Inbox; feature?: Feature }[
   { to: "feedback", label: "Feedback", icon: Lightbulb, feature: "feedback" },
   { to: "changelog", label: "Changelog", icon: Megaphone, feature: "changelog" },
   { to: "status", label: "Status", icon: Activity, feature: "status" },
+  { to: "workflows", label: "Workflows", icon: Workflow },
 ];
 
 /** Sign out of the admin; this device stops getting push notifications for the account. */

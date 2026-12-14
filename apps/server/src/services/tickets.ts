@@ -240,9 +240,16 @@ const ticketCreatedEvent = (type: TicketType, title: string) => ({
 });
 
 /** Turn an existing conversation into a customer ticket (or re-type it). */
-export async function convertToTicket(conv: Conversation, type: TicketType, input: { title?: string | null; attributes?: Record<string, unknown> }, actorUserId: string) {
+export async function convertToTicket(
+  conv: Conversation,
+  type: TicketType,
+  input: { title?: string | null; attributes?: Record<string, unknown> },
+  actorUserId: string | null,
+  /** Workflows can't fill in required attributes; a teammate completes them later. */
+  opts: { requireAll?: boolean; workflow?: string } = {},
+) {
   if (type.category !== "customer") throw badRequest("Conversations can only become customer tickets. Create a back-office ticket instead.");
-  const attributes = validateAttributes(type, input.attributes, { mode: "agent", requireAll: true });
+  const attributes = validateAttributes(type, input.attributes, { mode: "agent", requireAll: opts.requireAll ?? true });
   const title = deriveTitle(type, attributes, input.title ?? conv.subject);
   const [updated] = await db
     .update(schema.conversations)
@@ -259,7 +266,7 @@ export async function convertToTicket(conv: Conversation, type: TicketType, inpu
     .where(eq(schema.conversations.id, conv.id))
     .returning();
   const ev = ticketCreatedEvent(type, title);
-  await addMessage({ conversationId: conv.id, authorType: "system", authorUserId: actorUserId, body: ev.body, event: { ...ev.event, converted: true }, silent: true, isNote: false });
+  await addMessage({ conversationId: conv.id, authorType: "system", authorUserId: actorUserId, body: ev.body, event: { ...ev.event, converted: true, ...(opts.workflow ? { workflow: opts.workflow } : {}) }, silent: true, isNote: false });
   if (!conv.ticketTypeId) emitTicketCreated(conv.id);
   return updated;
 }

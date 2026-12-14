@@ -28,10 +28,13 @@ import { slackRoutes } from "./routes/integrations-slack.js";
 import { githubRoutes, issueLinkRoutes, linearRoutes } from "./routes/integrations-issues.js";
 import { domainsRoutes, health } from "./routes/domains.js";
 import { pushRoutes } from "./routes/push.js";
+import { workflowsRoutes } from "./routes/workflows.js";
+import { registerWorkflowHooks } from "./services/workflows/engine.js";
 import { ensureDomains } from "./lib/domains.js";
 import { featureOn } from "./lib/settings.js";
 
 export function createApp() {
+  registerWorkflowHooks();
   const app = new Hono<AppEnv>();
   void ensureDomains(); // custom-domain cache, used by publicUrl() in emails/feeds
 
@@ -88,6 +91,7 @@ export function createApp() {
   api.get("/health", health);
   api.route("/domains", domainsRoutes);
   api.route("/push", pushRoutes);
+  api.route("/workflows", workflowsRoutes);
   api.all("*", (c) => c.json({ error: "Not found" }, 404));
   app.route("/api", api);
 

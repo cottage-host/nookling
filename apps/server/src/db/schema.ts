@@ -1044,3 +1044,72 @@ export const customDomains = pgTable("custom_domains", {
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
+
+/* ───────────────────────── Workflows ───────────────────────── */
+
+/**
+ * Automations, as in Intercom's Workflows: a trigger, conditions and a tree of steps.
+ * `definition` is what the builder edits; `liveDefinition` is what runs, copied over when the
+ * workflow is set live or its changes are published, so editing never disturbs live runs.
+ * Workflow definitions are validated by services/workflows/definition.ts.
+ */
+export const workflows = pgTable(
+  "workflows",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** Trigger type, copied from the definition for listing and lookups. */
+    trigger: text("trigger").notNull(),
+    definition: jsonb("definition").$type<Record<string, unknown>>().notNull(),
+    liveDefinition: jsonb("live_definition").$type<Record<string, unknown>>(),
+    status: text("status", { enum: ["draft", "live", "paused"] }).notNull().default("draft"),
+    /** Order among workflows with the same trigger: lower runs first (decides which customer-facing one wins). */
+    position: integer("position").notNull().default(0),
+    createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    updatedById: text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("workflows_trigger_idx").on(t.trigger, t.status, t.position)],
+);
+
+/** One run of a workflow for one subject (a conversation, post, incident, …). */
+export const workflowRuns = pgTable(
+  "workflow_runs",
+  {
+    id: id(),
+    workflowId: text("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    trigger: text("trigger").notNull(),
+    /** The live definition the run started with: later edits don't change a run under way. */
+    definition: jsonb("definition").$type<Record<string, unknown>>().notNull(),
+    /** Ids of the objects the run is about: conversationId, contactId, postId, entryId, incidentId, … */
+    subject: jsonb("subject").$type<Record<string, string | null>>().notNull().default({}),
+    conversationId: text("conversation_id"),
+    /** Values collected along the way (a customer's reply, the button they picked). */
+    vars: jsonb("vars").$type<Record<string, unknown>>().notNull().default({}),
+    status: text("status", { enum: ["running", "waiting", "completed", "stopped", "failed"] }).notNull().default("running"),
+    /** Path of the step to resume at (indexes into steps, branches and buttons). */
+    cursor: jsonb("cursor").$type<number[]>(),
+    waitingFor: text("waiting_for", { enum: ["time", "reply"] }),
+    resumeAt: timestamp("resume_at", { withTimezone: true }),
+    /** What each step did, for the run log. */
+    log: jsonb("log").$type<{ at: string; stepId: string | null; type: string; ok: boolean; note: string }[]>().notNull().default([]),
+    error: text("error"),
+    /** Stops a time-based trigger firing twice for the same moment (e.g. the same unanswered reply). */
+    dedupeKey: text("dedupe_key"),
+    /** Run that started this one with "Run another workflow". */
+    parentRunId: text("parent_run_id"),
+    startedAt: createdAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("workflow_runs_workflow_idx").on(t.workflowId, t.startedAt),
+    index("workflow_runs_waiting_idx").on(t.status, t.resumeAt),
+    index("workflow_runs_conversation_idx").on(t.conversationId, t.status),
+    uniqueIndex("workflow_runs_dedupe_idx").on(t.workflowId, t.dedupeKey),
+  ],
+);

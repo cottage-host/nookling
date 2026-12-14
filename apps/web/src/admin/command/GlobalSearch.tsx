@@ -23,6 +23,7 @@ import {
   UserCircle2,
   Users,
   Bug,
+  Workflow,
 } from "lucide-react";
 import { api, qs } from "@/lib/api";
 import { Avatar } from "@/components/ui";
@@ -105,6 +106,8 @@ export function GlobalSearch() {
       nav("changelog", "Changelog", "/admin/changelog", <Megaphone className="size-4" />, "releases news"),
       nav("changelog-new", "New changelog entry", "/admin/changelog/new", <Megaphone className="size-4" />, "write release"),
       nav("status", "Status page", "/admin/status", <Activity className="size-4" />, "incidents uptime"),
+      nav("workflows", "Workflows", "/admin/workflows", <Workflow className="size-4" />, "automation rules bots"),
+      nav("workflows-new", "New workflow", "/admin/workflows?new=1", <Workflow className="size-4" />, "automation create"),
       nav("settings", "Settings", "/admin/settings/general", <Settings className="size-4" />, "workspace"),
       nav("settings-team", "Settings · Teammates", "/admin/settings/team", <Users className="size-4" />, "invite people"),
       nav("settings-teams", "Settings · Teams", "/admin/settings/teams", <Users className="size-4" />, "team inboxes"),
