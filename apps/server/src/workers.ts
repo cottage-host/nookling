@@ -6,6 +6,7 @@ import { startWebhookWorker } from "./services/webhooks/delivery.js";
 import { startPushDispatcher } from "./services/push.js";
 import { startIssueSyncWorker } from "./services/integrations/issues/service.js";
 import { startChangelogScheduler } from "./services/content/changelog-notify.js";
+import { startWorkflowJobs } from "./services/workflows/engine.js";
 
 /** Background jobs, run in-process alongside the HTTP server. */
 export function startWorkers() {
@@ -17,4 +18,5 @@ export function startWorkers() {
   startIssueSyncWorker();
   startPushDispatcher();
   startChangelogScheduler();
+  startWorkflowJobs();
 }

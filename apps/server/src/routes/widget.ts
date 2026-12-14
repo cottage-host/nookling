@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { fireTrigger } from "../services/workflows/engine.js";
 import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "../db/index.js";
 import { type AppEnv, type Contact, contactIdFromPortalIdentity, contactIdFromToken, contactToken, meContact, publicUser, requireContact, requireUser } from "../lib/auth.js";
@@ -564,6 +565,8 @@ widget.post("/conversations/:id/rating", async (c) => {
     .where(eq(schema.conversations.id, conv.id))
     .returning();
   publish("team", { type: "conversation.updated", conversation: updated });
+  // The remark arrives in a second call with the same rating: only a new rating is an event.
+  if (updated.rating !== conv.rating) void fireTrigger("conversation.rated", { conversationId: conv.id, contactId: conv.contactId });
   return c.json({ rating: updated.rating, ratingRemark: updated.ratingRemark });
 });
 

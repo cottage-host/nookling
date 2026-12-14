@@ -8,6 +8,7 @@ import { helpAdminRoutes } from "./help/routes";
 import { feedbackAdminRoutes } from "./feedback/routes";
 import { changelogAdminRoutes } from "./changelog/routes";
 import { statusAdminRoutes } from "./status/routes";
+import { workflowsAdminRoutes } from "./workflows/routes";
 import { reportsAdminRoutes } from "./reports/ReportsPage";
 import { KitPage } from "./kit/KitPage";
 import { AccountPage } from "./account/AccountPage";
@@ -39,6 +40,7 @@ export default function AdminApp() {
         ...feedbackAdminRoutes,
         ...changelogAdminRoutes,
         ...statusAdminRoutes,
+        ...workflowsAdminRoutes,
         ...reportsAdminRoutes,
         ...settingsRoutes,
         { path: "account", element: <AccountPage /> },

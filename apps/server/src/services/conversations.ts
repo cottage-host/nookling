@@ -85,7 +85,8 @@ const messageHooks: MessageHook[] = [];
 /** Run after every message is stored (e.g. email delivery registers here). Hooks must not throw. */
 export const onMessageCreated = (fn: MessageHook) => void messageHooks.push(fn);
 
-type ConversationHook = (conv: Conversation, change: Record<string, unknown>, actor: { userId?: string | null }) => void | Promise<void>;
+export type Actor = { userId?: string | null; /** Name of the workflow making the change, shown in the timeline. */ workflow?: string };
+type ConversationHook = (conv: Conversation, change: Record<string, unknown>, actor: Actor, before: Conversation) => void | Promise<void>;
 const conversationHooks: ConversationHook[] = [];
 export const onConversationUpdated = (fn: ConversationHook) => void conversationHooks.push(fn);
 
@@ -201,7 +202,7 @@ export async function addMessage(input: {
     conv = await updateConversation(conv.id, { status: "open" }, { userId: input.authorUserId });
   }
   const now = new Date();
-  const quickReplies = !isNote && input.authorType === "agent" && input.quickReplies?.length ? input.quickReplies.slice(0, 4) : null;
+  const quickReplies = !isNote && (input.authorType === "agent" || input.authorType === "bot") && input.quickReplies?.length ? input.quickReplies.slice(0, 4) : null;
   const [msg] = await db
     .insert(schema.messages)
     .values({
@@ -287,7 +288,7 @@ export async function updateConversation(
     /** Mark as spam (closes silently) or not spam (back to the inbox). */
     spam?: boolean;
   },
-  actor: { userId?: string | null } = {},
+  actor: Actor = {},
 ) {
   const conv = await db.query.conversations.findFirst({ where: eq(schema.conversations.id, id) });
   if (!conv) throw new Error("Conversation not found");
@@ -361,7 +362,7 @@ export async function updateConversation(
   const [updated] = await db.update(schema.conversations).set(patch).where(eq(schema.conversations.id, id)).returning();
   for (const event of events) {
     const body = event.kind === "ticket_state" ? `Ticket moved to ${String(event.customerLabel)}` : "";
-    await addMessage({ conversationId: id, authorType: "system", authorUserId: actor.userId ?? null, body, event, silent: true, isNote: !publicEvents.has(event) });
+    await addMessage({ conversationId: id, authorType: "system", authorUserId: actor.userId ?? null, body, event: actor.workflow ? { ...event, workflow: actor.workflow } : event, silent: true, isNote: !publicEvents.has(event) });
   }
   publish("team", { type: "conversation.updated", conversation: updated });
   if (!isInternalTicket(updated) && updated.contactId) publish(`contact:${updated.contactId}`, { type: "conversation.updated", conversation: contactConversationPatch(updated) });
@@ -369,7 +370,7 @@ export async function updateConversation(
   emitConversationChanges(conv, updated, patch);
   const hookChange = change.assigneeId === undefined && patch.assigneeId ? { ...change, assigneeId: patch.assigneeId } : change;
   for (const hook of conversationHooks) {
-    Promise.resolve(hook(updated, hookChange, actor)).catch((err) => console.error("conversation hook failed", err));
+    Promise.resolve(hook(updated, hookChange, actor, conv)).catch((err) => console.error("conversation hook failed", err));
   }
   return updated;
 }

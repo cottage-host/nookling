@@ -51,7 +51,7 @@ export const threadHeaders = (ids: string[]): Record<string, string> =>
  * from "Ann from Acme" <support@…>.
  */
 export async function deliverEmailReply(msg: Message, conv: Conversation) {
-  if (conv.channel !== "email" || msg.authorType !== "agent" || msg.isNote || msg.emailMessageId || !conv.contactId) return;
+  if (conv.channel !== "email" || (msg.authorType !== "agent" && msg.authorType !== "bot") || msg.isNote || msg.emailMessageId || !conv.contactId) return;
   const contact = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, conv.contactId) });
   if (!contact?.email || contact.blocked) return;
   const agent = msg.authorUserId ? await db.query.users.findFirst({ where: eq(schema.users.id, msg.authorUserId) }) : null;
@@ -108,7 +108,7 @@ export async function sendOfflineFollowUps(now = new Date()) {
       .where(
         and(
           eq(c.channel, "chat"),
-          eq(m.authorType, "agent"),
+          inArray(m.authorType, ["agent", "bot"]),
           eq(m.isNote, false),
           isNull(m.emailedAt),
           isNull(m.emailMessageId),

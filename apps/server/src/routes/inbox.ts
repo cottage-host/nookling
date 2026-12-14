@@ -270,7 +270,8 @@ async function threadMessages(conversationId: string) {
     return {
       ...d,
       author: actor ? { type: "system" as const, ...publicUser(actor) } : d.author,
-      event: { ...(m.event ?? {}), actorName: actor?.name ?? null, assigneeName: assignee?.name ?? null },
+      // Changes a workflow made read "Workflow “Triage” assigned this to Ann".
+      event: { ...(m.event ?? {}), actorName: actor?.name ?? (typeof m.event?.workflow === "string" ? `Workflow “${m.event.workflow}”` : null), assigneeName: assignee?.name ?? null },
     };
   });
 }
