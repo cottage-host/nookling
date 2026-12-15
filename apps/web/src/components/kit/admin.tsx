@@ -854,7 +854,9 @@ export function Kbd({ children }: { children: ReactNode }) {
 /** Resets scroll of panel bodies on route change (for SPA navigations inside a module). */
 export function useScrollReset(ref: { current: HTMLElement | null }) {
   const { pathname } = useLocation();
-  useEffect(() => ref.current?.scrollTo({ top: 0 }), [pathname, ref]);
+  useEffect(() => {
+    ref.current?.scrollTo({ top: 0 });
+  }, [pathname, ref]);
 }
 
 /* ── Document editor (articles, changelog entries) ── */

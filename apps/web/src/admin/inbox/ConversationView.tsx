@@ -25,6 +25,7 @@ import {
   Ticket,
   TicketPlus,
   Bug,
+  Sparkles,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -35,7 +36,10 @@ import { Callout, Panel, PanelHeader, useModuleLayout } from "@/components/kit";
 import { TICKET_STATES, inboxKeys, setOpenConversation, snoozePresets, useInvalidateInbox } from "./hooks";
 import { AssigneeMenu, TagMenu, TagPill, useConversationPatch } from "./actions";
 import { Composer } from "./Composer";
-import { ContactPanel } from "./ContactPanel";
+import { ContactPanel, type SideTab } from "./ContactPanel";
+import { AgentBanner, useSummarize } from "./ai";
+import { useAiStatus } from "../ai/api";
+import { AgentAvatar } from "../ai/AiAgentPage";
 import { CreatePostModal } from "./modals";
 import { ConvertToTicketModal, TicketStatePicker } from "./tickets";
 import { LinkTrackerModal } from "./trackers";
@@ -52,7 +56,11 @@ export function ConversationView() {
   const [contactTyping, setContactTyping] = useState(false);
   const [agentTyping, setAgentTyping] = useState<string | null>(null);
   const [panel, setPanel] = useState(() => localStorage.getItem(PANEL_KEY) !== "closed");
+  const [side, setSide] = useState<SideTab>("details");
+  const ai = useAiStatus();
+  const copilotOn = Boolean(ai.data?.features.copilot);
   const xl = useBreakpoint("xl");
+  const { setSheetOpen } = useModuleLayout();
   const typingTimers = useRef<{ contact?: number; agent?: number }>({});
 
   useEffect(() => {
@@ -109,27 +117,37 @@ export function ConversationView() {
     localStorage.setItem(PANEL_KEY, panel ? "closed" : "open");
     setPanel(!panel);
   };
+  const openCopilot = () => {
+    if (side === "copilot" && panel && xl) {
+      setSide("details");
+      return;
+    }
+    setSide("copilot");
+    if (xl && !panel) togglePanel();
+    if (!xl) setSheetOpen(true);
+  };
   const onSent = (msg: Message) =>
     qc.setQueryData<ConversationDetail>(inboxKeys.conversation(id), (old) => (old && !old.messages.some((m) => m.id === msg.id) ? { ...old, messages: [...old.messages, msg] } : old));
 
   return (
     <>
       <Panel aria-label="Conversation" className="flex-1">
-        <Header d={d} panelOpen={panel} onTogglePanel={togglePanel} />
+        <Header d={d} panelOpen={panel} onTogglePanel={togglePanel} onCopilot={copilotOn ? openCopilot : undefined} copilotOpen={copilotOn && side === "copilot" && (panel || !xl)} />
         {d.conversation.spam && <SpamBanner d={d} />}
         <Thread d={d} contactTyping={contactTyping} />
         {agentTyping && <p className="px-6 pb-1 text-xs text-muted">{agentTyping} is typing a reply…</p>}
+        <AgentBanner d={d} />
         <Composer key={id} conversation={d} onSent={onSent} />
       </Panel>
       {/* Beside the thread on wide screens; below xl a sheet opened from the header. */}
-      {(panel || !xl) && <ContactPanel d={d} />}
+      {(panel || !xl) && <ContactPanel d={d} tab={copilotOn ? side : "details"} onTab={copilotOn ? setSide : undefined} />}
     </>
   );
 }
 
 /* ───────────── Header ───────────── */
 
-function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelOpen: boolean; onTogglePanel: () => void }) {
+function Header({ d, panelOpen, onTogglePanel, onCopilot, copilotOpen }: { d: ConversationDetail; panelOpen: boolean; onTogglePanel: () => void; onCopilot?: () => void; copilotOpen?: boolean }) {
   const c = d.conversation;
   const navigate = useNavigate();
   const location = useLocation();
@@ -142,6 +160,9 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
   const ticket = c.ticket;
   const tracker = ticket?.category === "tracker";
   const patch = useConversationPatch(c.id);
+  const ai = useAiStatus();
+  const summarize = useSummarize(d);
+  const canSummarize = Boolean(ai.data?.features.summarize) && d.messages.some((m) => m.author.type !== "system");
 
   const snooze = (until: Date) => {
     patch.mutate({ status: "snoozed", snoozedUntil: until.toISOString() }, { onSuccess: () => toast.ok(`Snoozed until ${format(until, "EEE d MMM, H:mm")}`) });
@@ -154,6 +175,11 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
   // Convert, create, spam: the overflow menu on wide screens, the end of "Actions" on phones.
   const moreItems = (close: () => void) => (
     <>
+      {canSummarize && (
+        <MenuItem onClick={() => { close(); summarize.mutate(); }}>
+          <Sparkles /> Summarize with AI
+        </MenuItem>
+      )}
       {!ticket && (
         <MenuItem onClick={() => { close(); setConvertOpen(true); }}>
           <Ticket /> Convert to ticket
@@ -227,6 +253,11 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
           <MenuItem onClick={() => { close(); setSheetOpen(true); }}>
             <PanelRightOpen /> Assignee, tags and details
           </MenuItem>
+          {onCopilot && (
+            <MenuItem onClick={() => { close(); onCopilot(); }}>
+              <Sparkles /> Ask Copilot
+            </MenuItem>
+          )}
           <MenuItem onClick={() => { close(); patch.mutate({ priority: !c.priority }); }}>
             <Flag className={cx(c.priority && "fill-brass text-brass")} /> {c.priority ? "Remove priority" : "Mark as priority"}
           </MenuItem>
@@ -357,6 +388,11 @@ function Header({ d, panelOpen, onTogglePanel }: { d: ConversationDetail; panelO
               </Button>
             )}
 
+            {onCopilot && (
+              <IconButton label="Copilot" aria-pressed={copilotOpen} onClick={onCopilot} className={cx(copilotOpen && "bg-pine-wash text-pine hover:text-pine")}>
+                <Sparkles />
+              </IconButton>
+            )}
             <IconButton label={panelOpen ? "Hide details" : "Show details"} onClick={onTogglePanel} className="hidden xl:inline-flex">
               {panelOpen ? <PanelRightClose /> : <PanelRightOpen />}
             </IconButton>
@@ -577,11 +613,12 @@ function MessageItem({ m, grouped }: { m: Message; grouped: boolean }) {
   const note = m.isNote;
   return (
     <div className={cx("flex items-end gap-2.5", !fromContact && "flex-row-reverse", grouped && "-mt-1.5")}>
-      <div className="w-7 shrink-0">{!grouped && <Avatar name={m.author.name} src={m.author.avatarUrl} size={28} />}</div>
+      <div className="w-7 shrink-0">{!grouped && (m.author.ai ? <AgentAvatar name={m.author.name} src={m.author.avatarUrl} size={28} /> : <Avatar name={m.author.name} src={m.author.avatarUrl} size={28} />)}</div>
       <div className={cx("flex max-w-[78%] min-w-0 flex-col", fromContact ? "items-start" : "items-end")}>
         {!grouped && (
           <p className="mb-1 px-1 text-[11px] text-muted">
             {note ? <span className="font-medium text-note-ink">{m.author.name} added a note</span> : m.author.name}
+            {m.author.ai && <span className="ml-1 rounded bg-pine-wash px-1 py-px text-[10px] font-semibold tracking-wide text-pine">AI</span>}
             <span className="text-faint"> · {time}</span>
             {m.channel === "email" && <span className="text-faint"> · via email</span>}
           </p>

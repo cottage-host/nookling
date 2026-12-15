@@ -19,7 +19,7 @@ export type Route =
   | { name: "article"; slug: string }
   | { name: "entry"; slug: string };
 
-export type TypingInfo = { name: string; avatarUrl: string | null };
+export type TypingInfo = { name: string; avatarUrl: string | null; /** The AI agent is writing. */ ai?: boolean };
 
 export type Store = {
   boot: BootResponse;

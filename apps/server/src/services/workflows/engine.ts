@@ -8,6 +8,7 @@ import { matches } from "./conditions.js";
 import { loadContext, type Ctx, type Refs } from "./context.js";
 import { childLists, definitionSchema, stepAt, walkSteps, type Definition, type Step } from "./definition.js";
 import { formatMinutes, runAction, type RunInfo } from "./actions.js";
+import { onCustomerMessage as aiOnCustomerMessage, teammateReplied as aiTeammateReplied } from "../ai/agent.js";
 
 /**
  * Runs workflows. Triggers arrive from the conversation pipeline's hooks, the webhook event
@@ -73,14 +74,21 @@ async function liveWorkflows(trigger: string) {
  * conditions match. Returns the runs started. Never throws (errors are logged).
  */
 export async function fireTrigger(trigger: string, refs: Refs, opts: { skipCustomerFacing?: boolean; dedupeKey?: string } = {}) {
+  return (await fire(trigger, refs, opts)).started;
+}
+
+/** fireTrigger, also saying whether a customer-facing workflow started (the AI agent then stays out). */
+async function fire(trigger: string, refs: Refs, opts: { skipCustomerFacing?: boolean; dedupeKey?: string } = {}): Promise<{ started: string[]; customerFacing: boolean }> {
+  const none = { started: [] as string[], customerFacing: false };
   try {
     const store = chain.getStore();
-    if (store && store.depth >= MAX_DEPTH) return [];
+    if (store && store.depth >= MAX_DEPTH) return none;
     const list = (await liveWorkflows(trigger)).filter((w) => !store?.workflowIds.has(w.id));
-    if (!list.length) return [];
+    if (!list.length) return none;
     const ctx = await loadContext(refs);
-    if (ctx.conversation?.spam) return [];
+    if (ctx.conversation?.spam) return none;
     let customerFacingTaken = Boolean(opts.skipCustomerFacing);
+    let customerFacing = false;
     const started: string[] = [];
     for (const w of list) {
       let def: Definition;
@@ -92,14 +100,14 @@ export async function fireTrigger(trigger: string, refs: Refs, opts: { skipCusto
       const facing = isCustomerFacing(def);
       if (facing && customerFacingTaken) continue;
       if (!triggerMatches(def, ctx) || !(await matches(ctx, def.when))) continue;
-      if (facing) customerFacingTaken = true;
+      if (facing) customerFacingTaken = customerFacing = true;
       const run = await startRun(w, def, refs, {}, { dedupeKey: opts.dedupeKey });
       if (run) started.push(run);
     }
-    return started;
+    return { started, customerFacing };
   } catch (err) {
     console.error(`workflow trigger ${trigger} failed`, err);
-    return [];
+    return none;
   }
 }
 
@@ -367,6 +375,15 @@ async function resumeWithReply(conversationId: string, reply: string) {
   return runs.length > 0;
 }
 
+/** Whether a workflow is waiting for this conversation's customer to answer. */
+async function waitingOnReply(conversationId: string) {
+  const r = await db.query.workflowRuns.findFirst({
+    where: and(eq(schema.workflowRuns.conversationId, conversationId), eq(schema.workflowRuns.status, "waiting"), eq(schema.workflowRuns.waitingFor, "reply")),
+    columns: { id: true },
+  });
+  return Boolean(r);
+}
+
 /** A teammate stepped in: bots waiting on the customer stand down. */
 async function stopWaitingForReply(conversationId: string, note: string) {
   const runs = await db
@@ -433,12 +450,17 @@ export function registerWorkflowHooks() {
           .select({ n: sql<number>`count(*)::int` })
           .from(schema.messages)
           .where(and(eq(schema.messages.conversationId, conv.id), eq(schema.messages.authorType, "contact"), eq(schema.messages.isNote, false)));
+        const first = Number(n) === 1;
         // Tickets submitted by customers have their own trigger; their first message isn't a "new conversation".
-        if (Number(n) === 1 && !conv.ticketTypeId) await fireTrigger("conversation.first_message", refs);
-        await fireTrigger("conversation.customer_message", refs, {
-          skipCustomerFacing: answered,
+        const opened = first && !conv.ticketTypeId ? await fire("conversation.first_message", refs) : null;
+        const replied = await fire("conversation.customer_message", refs, {
+          skipCustomerFacing: answered || Boolean(opened?.customerFacing),
         });
+        // Then the AI agent, unless a workflow is talking to the customer.
+        const fresh = await db.query.conversations.findFirst({ where: eq(schema.conversations.id, conv.id) });
+        if (fresh) await aiOnCustomerMessage(fresh, msg, { claimed: answered || Boolean(opened?.customerFacing) || replied.customerFacing || (await waitingOnReply(conv.id)), first });
       } else if (msg.authorType === "agent" && !msg.isNote) {
+        await aiTeammateReplied(conv);
         await stopWaitingForReply(conv.id, "Stopped: a teammate replied");
         await fireTrigger("conversation.teammate_message", refs);
       } else if (msg.authorType === "agent" && msg.isNote) {

@@ -1,5 +1,6 @@
 import type { ComponentChildren, CSSProperties, SVGAttributes } from "preact";
 import { initials } from "./format";
+import { owlSvg } from "../shared/owl";
 import type { TeamMember } from "./types";
 
 /* ───── icons (drawn for Nookling; 24px grid, 1.8 stroke) ───── */
@@ -142,6 +143,20 @@ export function Avatar({ name, url, size = 32, ring }: { name: string; url?: str
   return (
     <span class="avatar" style={style} title={name}>
       {url ? <img src={url} alt="" /> : initials(name)}
+    </span>
+  );
+}
+
+/** The AI agent's picture, or a robot on the messenger colour when it has none. */
+/** The Nookling owl in the messenger's colours: the AI agent's avatar when it has no picture. */
+const AI_OWL = owlSvg({ body: "var(--c-fg, #fff)", eyes: "var(--c, #2563eb)" }, { animated: false });
+
+export function AiAvatar({ name, url, size = 32 }: { name: string; url?: string | null; size?: number }) {
+  if (url) return <Avatar name={name} url={url} size={size} />;
+  const glyph = Math.round(size * 0.72);
+  return (
+    <span class="avatar ai-avatar" style={{ width: `${size}px`, height: `${size}px` }} title={name}>
+      <span style={{ display: "block", width: `${glyph}px`, height: `${glyph}px` }} dangerouslySetInnerHTML={{ __html: AI_OWL }} />
     </span>
   );
 }

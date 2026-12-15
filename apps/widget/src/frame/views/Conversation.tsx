@@ -5,7 +5,7 @@ import { useStore } from "../store";
 import { useTick } from "../hooks";
 import { ago, fileSize, markdown, replyTimeText } from "../format";
 import type { Attachment, ConversationDetail, Message, RealtimeEvent, TicketInfo, TicketState } from "../types";
-import { Avatar, AvatarStack, Icon, Spinner } from "../ui";
+import { AiAvatar, Avatar, AvatarStack, Icon, Spinner } from "../ui";
 import { Composer } from "./Composer";
 import { TicketPill } from "./Tickets";
 import { StatusNotice } from "./Status";
@@ -105,9 +105,9 @@ export function ConversationView(props: { id?: string; prefill?: string }) {
         if (e.type === "conversation.read" && e.by === "agent" && e.conversationId === id)
           setConv((c) => (c ? { ...c, agentLastReadAt: String(e.at) } : c));
         if (e.type === "conversation.updated") {
-          const u = e.conversation as { id: string; status: ConversationDetail["status"]; ticketState?: TicketState; ticketTitle?: string };
+          const u = e.conversation as { id: string; status: ConversationDetail["status"]; ticketState?: TicketState; ticketTitle?: string; aiState?: ConversationDetail["aiState"] };
           if (u?.id === id) {
-            setConv((c) => (c ? { ...c, status: u.status, closedAt: u.status === "closed" ? new Date().toISOString() : c.closedAt } : c));
+            setConv((c) => (c ? { ...c, status: u.status, closedAt: u.status === "closed" ? (c.status === "closed" ? c.closedAt : new Date().toISOString()) : c.closedAt, ...(u.aiState !== undefined ? { aiState: u.aiState } : {}) } : c));
             // Ticket state/title changed (or the conversation just became a ticket): refresh the ticket card.
             if (u.ticketState)
               api
@@ -208,6 +208,8 @@ export function ConversationView(props: { id?: string; prefill?: string }) {
   const { settings, team } = s.boot;
   const askEmail = settings.askEmail && s.contact.kind === "lead";
   const assignee = conv?.assignee ?? null;
+  // While the AI agent answers an unassigned conversation, the header shows it (like the team member who would).
+  const aiAgent = !assignee && conv?.aiState === "active" ? settings.aiAgent ?? null : null;
 
   return (
     <div class="view conversation">
@@ -217,10 +219,16 @@ export function ConversationView(props: { id?: string; prefill?: string }) {
             <Icon.back />
           </button>
           <div class="conv-head-who">
-            {assignee ? <Avatar name={assignee.name} url={assignee.avatarUrl} size={36} /> : <AvatarStack team={team} size={36} />}
+            {assignee ? (
+              <Avatar name={assignee.name} url={assignee.avatarUrl} size={36} />
+            ) : aiAgent ? (
+              <AiAvatar name={aiAgent.name} url={aiAgent.avatarUrl} size={36} />
+            ) : (
+              <AvatarStack team={team} size={36} />
+            )}
             <span class="conv-head-text">
-              <span class="conv-head-name">{assignee?.name ?? settings.workspace.name}</span>
-              <span class="conv-head-sub">{assignee ? "The team can also help" : replyTimeText(settings.replyTime, settings.replyTimeCustom)}</span>
+              <span class="conv-head-name">{assignee?.name ?? aiAgent?.name ?? settings.workspace.name}</span>
+              <span class="conv-head-sub">{assignee ? "The team can also help" : aiAgent ? "AI agent · The team can also help" : replyTimeText(settings.replyTime, settings.replyTimeCustom)}</span>
             </span>
           </div>
           <button type="button" class="icon-btn" onClick={s.close} aria-label="Close messenger">
@@ -241,6 +249,12 @@ export function ConversationView(props: { id?: string; prefill?: string }) {
         />
       )}
       {!id && !ticket && messages.length === 0 && <StatusNotice />}
+      {conv?.aiState === "active" && s.boot.settings.aiAgent?.notice && (
+        <div class="ai-notice" role="note">
+          <AiAvatar name={s.boot.settings.aiAgent.name} url={s.boot.settings.aiAgent.avatarUrl} size={20} />
+          <span>{s.boot.settings.aiAgent.notice}</span>
+        </div>
+      )}
 
       <div
         class="scroll thread"
@@ -289,7 +303,7 @@ export function ConversationView(props: { id?: string; prefill?: string }) {
         {typing && (
           <div class="msg-group them typing-row">
             <span class="msg-avatar">
-              <Avatar name={typing.name} url={typing.avatarUrl} size={28} />
+              {typing.ai ? <AiAvatar name={typing.name} url={typing.avatarUrl} size={28} /> : <Avatar name={typing.name} url={typing.avatarUrl} size={28} />}
             </span>
             <div class="bubble typing" aria-label={`${typing.name} is typing`}>
               <span />
@@ -329,7 +343,7 @@ function MessageGroup({
     <div class={`msg-group ${item.side}`}>
       {item.side === "them" && (
         <span class="msg-avatar">
-          <Avatar name={item.author.name} url={item.author.avatarUrl} size={28} />
+          {item.author.ai ? <AiAvatar name={item.author.name} url={item.author.avatarUrl} size={28} /> : <Avatar name={item.author.name} url={item.author.avatarUrl} size={28} />}
         </span>
       )}
       <div class="msg-col">
@@ -384,7 +398,13 @@ function MessageGroup({
           ) : isLastMine && seen ? (
             `Seen · ${ago(last.createdAt)}`
           ) : item.side === "them" ? (
-            `${item.author.name} · ${ago(last.createdAt)}`
+            item.author.ai ? (
+              <>
+                {item.author.name} <span class="ai-badge">AI agent</span> · {ago(last.createdAt)}
+              </>
+            ) : (
+              `${item.author.name} · ${ago(last.createdAt)}`
+            )
           ) : (
             ago(last.createdAt)
           )}

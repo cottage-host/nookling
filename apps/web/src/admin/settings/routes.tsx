@@ -3,7 +3,7 @@ import { useBreakpoint } from "@/lib/media";
 import { Link, Navigate, Outlet, type RouteObject } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowDownUp, BookText, Blocks, CircleUser, Copy, Globe, Mail, MessageCircle, MessageSquareText, MoreHorizontal, ShieldCheck, SlidersHorizontal, Tag, Ticket, Trash2, UserPlus, Users, UsersRound, Webhook,
+  ArrowDownUp, BookText, Blocks, Bot, Sparkles, CircleUser, Copy, Globe, Mail, MessageCircle, MessageSquareText, MoreHorizontal, ShieldCheck, SlidersHorizontal, Tag, Ticket, Trash2, UserPlus, Users, UsersRound, Webhook,
 } from "lucide-react";
 import {
   CellTitle, List, ListRow, ModuleLayout, Panel, PanelBody, PanelHeader, ResultsBar, SettingsPage, SettingsSection, StatusPill, SubNav, SubNavGroup, SubNavItem, Segmented, Table, Td, Th, Tr, onBrandColor,
@@ -26,6 +26,8 @@ import { SlackSettings } from "../integrations/slack/SlackSettings";
 import { GithubSettings } from "../integrations/github/GithubSettings";
 import { LinearSettings } from "../integrations/linear/LinearSettings";
 import { DomainsSettings } from "../domains/DomainsSettings";
+import { AiSettingsPage } from "../ai/AiSettingsPage";
+import { AiAgentPage } from "../ai/AiAgentPage";
 import { BackgroundFields, readBackdrop, type BackdropSettings } from "./MessengerBackground";
 import { LAUNCHER_ICONS, LAUNCHER_ICON_LABELS, launcherIconSvg, type LauncherIcon } from "../../../../widget/src/shared/launcher-icons";
 
@@ -101,6 +103,10 @@ function SettingsNav() {
         <SubNavItem to="tags" icon={<Tag />} label="Tags" />
         <SubNavItem to="saved-replies" icon={<MessageSquareText />} label="Saved replies" />
         <SubNavItem to="ticket-types" icon={<Ticket />} label="Ticket types" />
+      </SubNavGroup>
+      <SubNavGroup label="AI">
+        <SubNavItem to="ai" icon={<Sparkles />} label="AI" end />
+        <SubNavItem to="ai-agent" icon={<Bot />} label="Ollie AI agent" />
       </SubNavGroup>
       <SubNavGroup label="Data">
         <SubNavItem to="import-export" icon={<ArrowDownUp />} label="Import & export" />
@@ -690,6 +696,8 @@ export const settingsRoutes: RouteObject[] = [
       { path: "integrations/linear", element: <LinearSettings /> },
       { path: "developers", element: <DevelopersSettings /> },
       { path: "api-docs", element: <ApiReference /> },
+      { path: "ai", element: <AiSettingsPage /> },
+      { path: "ai-agent", element: <AiAgentPage /> },
       { path: "profile", element: <ProfileSettings /> },
     ],
   },

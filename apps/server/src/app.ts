@@ -29,6 +29,7 @@ import { githubRoutes, issueLinkRoutes, linearRoutes } from "./routes/integratio
 import { domainsRoutes, health } from "./routes/domains.js";
 import { pushRoutes } from "./routes/push.js";
 import { workflowsRoutes } from "./routes/workflows.js";
+import { aiRoutes } from "./routes/ai.js";
 import { registerWorkflowHooks } from "./services/workflows/engine.js";
 import { ensureDomains } from "./lib/domains.js";
 import { featureOn } from "./lib/settings.js";
@@ -67,6 +68,7 @@ export function createApp() {
   api.route("/auth", auth);
   api.route("/portal/auth", portalAuth);
   api.route("/settings", settingsRoutes);
+  api.route("/ai", aiRoutes);
   api.route("/uploads", uploads);
   api.route("/inbox", inbox);
   api.route("/contacts", contactsRoutes);

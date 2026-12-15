@@ -710,3 +710,10 @@ img { max-width: 100%; }
 @media (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select, [contenteditable="true"] { font-size: 16px !important; }
 }
+
+/* AI agent */
+.ai-avatar { background: var(--c, #2563eb); color: var(--c-fg, #fff); }
+.ai-avatar svg { display: block; width: 100%; height: 100%; }
+.ai-badge { display: inline-block; margin: 0 1px; padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--c, #2563eb) 12%, var(--surface)); color: var(--ink-2); font-size: 10.5px; font-weight: 600; line-height: 16px; }
+.ai-notice { flex: none; display: flex; align-items: center; gap: 9px; padding: 8px 16px; background: color-mix(in srgb, var(--c, #2563eb) 8%, var(--surface)); font-size: 12.5px; color: var(--ink-2); }
+.ai-notice > span:last-child { flex: 1; min-width: 0; }

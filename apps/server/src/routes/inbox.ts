@@ -193,6 +193,8 @@ const listItem = (conv: Conversation, types?: Map<string, TicketType>) => ({
   teamAssigneeId: conv.teamAssigneeId,
   createdByUserId: conv.createdByUserId,
   spam: conv.spam,
+  /** The AI agent's part: answering, handed to the team, or resolved. */
+  aiState: conv.aiState,
 });
 
 inbox.get("/counts", async (c) => {

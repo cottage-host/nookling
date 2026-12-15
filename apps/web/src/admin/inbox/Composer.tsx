@@ -10,6 +10,7 @@ import type { Attachment, ConversationDetail, Message } from "./types";
 import { ComposerPalette } from "./ComposerCommands";
 import { modKey } from "../command/Palette";
 import { GifPicker, gifMarkdown } from "./GifPicker";
+import { COMPOSER_INSERT, ComposerAiButton, type ComposerInsert } from "./ai";
 import { RichEditor, type RichEditorHandle } from "@/components/editor/RichEditor";
 
 type Mode = "reply" | "note";
@@ -83,6 +84,22 @@ export function Composer({ conversation: d, onSent }: { conversation: Conversati
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => stopTyping(), []);
+
+  /* ── Copilot's "Insert into reply" ── */
+  useEffect(() => {
+    const onInsert = (e: Event) => {
+      const { conversationId, markdown } = (e as CustomEvent<ComposerInsert>).detail;
+      if (conversationId !== id) return;
+      setMode("reply");
+      requestAnimationFrame(() => {
+        ed.current?.focus("end");
+        ed.current?.insertMarkdown(markdown, { block: true });
+      });
+    };
+    window.addEventListener(COMPOSER_INSERT, onInsert);
+    return () => window.removeEventListener(COMPOSER_INSERT, onInsert);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   /* ── keyboard: r = reply, n = note ── */
   useEffect(() => {
@@ -419,17 +436,18 @@ export function Composer({ conversation: d, onSent }: { conversation: Conversati
               <SquareMousePointer className="size-4" />
             </ToolButton>
           )}
+          <ComposerAiButton conversationId={id} text={text} setText={setText} note={note} />
           {note && (
             <ToolButton label="Mention a teammate" active={picker?.kind === "mention"} onClick={() => (picker?.kind === "mention" ? setPicker(null) : openPicker("mention"))}>
               <AtSign className="size-4" />
             </ToolButton>
           )}
           {/* The hints show only when the footer has room for them in full. */}
-          <span className="flex min-w-0 flex-[1_1_0] items-center justify-end">
-            <button type="button" onClick={openPalette} className="hidden rounded-full px-2 py-0.5 text-xs whitespace-nowrap text-faint hover:bg-ink/5 hover:text-ink @[33rem]:block">
+          <span className="flex min-w-0 flex-[1_1_0] items-center justify-end overflow-hidden">
+            <button type="button" onClick={openPalette} className="hidden rounded-full px-2 py-0.5 text-xs whitespace-nowrap text-faint hover:bg-ink/5 hover:text-ink @[40rem]:block">
               Use {modKey}K for shortcuts
             </button>
-            <span className="hidden shrink-0 pr-2 text-xs whitespace-nowrap text-faint 2xl:inline">· {modKey}↵ to send</span>
+            <span className="hidden shrink-0 pr-2 text-xs whitespace-nowrap text-faint @[48rem]:inline">· {modKey}↵ to send</span>
           </span>
           {/* Send buttons stay together; in a very narrow panel they wrap below the tools. */}
           <div className="ml-auto flex shrink-0 items-center gap-0.5">

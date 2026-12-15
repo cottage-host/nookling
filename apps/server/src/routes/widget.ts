@@ -275,6 +275,7 @@ function messengerSettings(pub: PublicSettings) {
     klipyAppKey: pub.widget.gifs ? pub.widget.klipyAppKey.trim() : "",
     links: { status: publicUrl("status", "/status"), feedback: publicUrl("portal", "/feedback"), portal: publicUrl("portal", "/"), help: publicUrl("help", "/help") },
     workspace: { name: pub.workspace.name, logoUrl: pub.workspace.logoUrl },
+    aiAgent: pub.aiAgent,
   };
 }
 
@@ -478,6 +479,7 @@ async function conversationSummaries(contactId: string, convs: Conversation[]) {
         lastMessage: dtos.get(x.id)!,
         unreadCount: unread.get(x.id) ?? 0,
         agent: agent ? publicUser(agent) : null,
+        aiState: x.aiState,
         rating: x.rating,
         createdAt: x.createdAt,
         ticket: publicTicketDTO(x, x.ticketTypeId ? types.get(x.ticketTypeId) : undefined),
@@ -526,6 +528,7 @@ widget.get("/conversations/:id", async (c) => {
       closedAt: conv.closedAt,
       createdAt: conv.createdAt,
       assignee: assignee ? publicUser(assignee) : null,
+      aiState: conv.aiState,
     },
     messages: await messageDTOs(msgs),
   });

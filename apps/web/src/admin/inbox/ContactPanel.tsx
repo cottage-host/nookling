@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ExternalLink, Link2, Mail, MessageCircle, MessageSquareText, MessagesSquare, Plus, SlidersHorizontal, Tag as TagIcon, UserRound, Users, X } from "lucide-react";
+import { ChevronDown, ExternalLink, Link2, Mail, MessageCircle, MessageSquareText, MessagesSquare, Plus, SlidersHorizontal, Sparkles, Tag as TagIcon, UserRound, Users, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { ago, dateTime, short } from "@/lib/format";
 import { useMe } from "@/lib/session";
@@ -14,6 +14,7 @@ import { LinkedPanel, TicketPanel } from "./tickets";
 import { TrackerLinksPanel, TrackersPanel } from "./trackers";
 import { IssueLinks } from "../integrations/issues/IssueLinks";
 import { ContactCompanies } from "../companies/ContactCompanies";
+import { CopilotPanel } from "./ai";
 
 /** Best-effort "Chrome 131 on macOS" from a user agent string. */
 export function describeUserAgent(ua: string | null | undefined) {
@@ -67,16 +68,46 @@ function useSaveContact(d: ConversationDetail) {
   };
 }
 
-export function ContactPanel({ d }: { d: ConversationDetail }) {
+export type SideTab = "details" | "copilot";
+
+/** "Details | Copilot" switch at the top of the side panel. */
+function SideTabs({ value, onChange }: { value: SideTab; onChange: (t: SideTab) => void }) {
+  return (
+    <span role="tablist" className="-ml-1 flex items-center gap-1">
+      {(["details", "copilot"] as const).map((t) => (
+        <button
+          key={t}
+          role="tab"
+          aria-selected={value === t}
+          onClick={() => onChange(t)}
+          className={cx("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[14px]", value === t ? "bg-ink/6 font-semibold text-ink" : "font-medium text-muted hover:text-ink")}
+        >
+          {t === "copilot" && <Sparkles className="size-3.5" />}
+          {t === "details" ? "Details" : "Copilot"}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+export function ContactPanel({ d, tab = "details", onTab }: { d: ConversationDetail; tab?: SideTab; onTab?: (t: SideTab) => void }) {
   const me = useMe();
   const ct = d.contact;
   const c = d.conversation;
 
   const save = useSaveContact(d);
+  const title = onTab ? <SideTabs value={tab} onChange={onTab} /> : "Details";
+
+  if (tab === "copilot")
+    return (
+      <DetailsSidebar title={title} className="h-full">
+        <CopilotPanel d={d} />
+      </DetailsSidebar>
+    );
 
   return (
     <DetailsSidebar
-      title="Details"
+      title={title}
       className="h-full"
       actions={
         ct && <Link to={`/admin/contacts/${ct.id}`} aria-label="Open contact profile" title="Open contact profile" className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:bg-ink/5 hover:text-ink">

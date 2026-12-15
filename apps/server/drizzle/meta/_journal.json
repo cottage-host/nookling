@@ -71,6 +71,13 @@
       "when": 1797208126856,
       "tag": "0009_workflows",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797327518120,
+      "tag": "0010_ai",
+      "breakpoints": true
     }
   ]
 }

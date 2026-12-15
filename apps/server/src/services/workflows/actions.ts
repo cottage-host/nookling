@@ -12,6 +12,7 @@ import { postMessage } from "../integrations/slack/notify.js";
 import { toMrkdwn } from "../integrations/slack/format.js";
 import { changeStatus, createComment, insertPost } from "../../routes/feedback.js";
 import { actionMeta } from "./catalog.js";
+import { takeOver } from "../ai/agent.js";
 import { has, renderTemplate, type Ctx } from "./context.js";
 import type { Step } from "./definition.js";
 
@@ -101,6 +102,9 @@ export async function runAction(ctx: Ctx, step: Step, info: RunInfo): Promise<Ac
         wait: { kind: "reply" },
       };
     }
+
+    case "ai_agent":
+      return takeOver(conv!.id);
 
     /* ── Conversation ── */
     case "add_note": {

@@ -85,6 +85,8 @@
 }
 
 /* Rendered markdown (articles, posts, changelog, messages). */
+/* In the components layer so utilities can override it (e.g. links in a teammate's message bubble). */
+@layer components {
 .prose-ink { line-height: 1.65; overflow-wrap: anywhere; }
 .prose-ink > * + * { margin-top: 0.85em; }
 .prose-ink h1 { font-size: 1.6em; font-weight: 700; letter-spacing: -0.015em; margin-top: 1.4em; }
@@ -104,6 +106,7 @@
 .prose-ink table { border-collapse: collapse; width: 100%; font-size: 0.95em; }
 .prose-ink th, .prose-ink td { border: 1px solid var(--color-line); padding: 0.4em 0.6em; text-align: left; }
 .prose-ink > :first-child { margin-top: 0; }
+}
 
 /* Rich text editor (components/editor/RichEditor.tsx): WYSIWYG over Markdown, styled like the rendered result. */
 .rich-editor { white-space: pre-wrap; caret-color: var(--color-ink); }
@@ -160,8 +163,10 @@ html[data-theme="dark"] {
   --shadow-panel: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 16px 40px -12px rgba(0, 0, 0, 0.7);
 }
+@layer components {
 html[data-theme="dark"] .prose-ink code { background: #242c27; }
 html[data-theme="dark"] .prose-ink pre { background: #0b0f0d; border: 1px solid var(--color-line); }
+}
 
 /* Drawers and sheets on small screens (kit Overlay). */
 @keyframes fade-in {

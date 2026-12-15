@@ -776,6 +776,15 @@ export const ACTIONS: ActionMeta[] = [
     ],
     customerFacing: true,
   },
+  {
+    type: "ai_agent",
+    label: "Let Ollie answer",
+    group: "Messages",
+    description: "Hand the conversation to Ollie, the AI agent (Settings → Ollie AI agent). It answers from your help center and snippets, and passes it to the team when it can't help.",
+    needs: ["conversation"],
+    params: [],
+    customerFacing: true,
+  },
   // Conversation
   {
     type: "add_note",

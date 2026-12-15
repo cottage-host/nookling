@@ -141,7 +141,7 @@ export function App() {
       if (e.type === "typing" && e.from === "agent" && typeof e.conversationId === "string") {
         const id = e.conversationId;
         if (e.typing === false) return clearTyping(id);
-        setTyping((t) => ({ ...t, [id]: { name: String(e.name ?? "Team"), avatarUrl: (e.avatarUrl as string | null) ?? null } }));
+        setTyping((t) => ({ ...t, [id]: { name: String(e.name ?? "Team"), avatarUrl: (e.avatarUrl as string | null) ?? null, ai: e.ai === true } }));
         clearTimeout(typingTimers.current.get(id));
         typingTimers.current.set(id, setTimeout(() => clearTyping(id), 6000));
       }

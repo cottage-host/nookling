@@ -28,6 +28,8 @@ export type ConversationItem = {
   teamAssigneeId: string | null;
   createdByUserId: string | null;
   spam: boolean;
+  /** The AI agent's part: answering, handed to the team, or resolved. */
+  aiState?: "active" | "handed_off" | "resolved" | null;
 };
 
 export type TicketState = "submitted" | "in_progress" | "waiting_on_customer" | "resolved";
@@ -105,7 +107,7 @@ export type Message = {
   attachments: Attachment[];
   event: (Record<string, unknown> & { kind?: string; until?: string | null; actorName?: string | null; assigneeName?: string | null }) | null;
   createdAt: string;
-  author: { type: "contact" | "agent" | "system" | "bot"; id: string | null; name: string; avatarUrl: string | null };
+  author: { type: "contact" | "agent" | "system" | "bot"; id: string | null; name: string; avatarUrl: string | null; /** The AI agent. */ ai?: boolean };
   channel?: "email" | null;
   quickReplies?: string[] | null;
 };

@@ -248,6 +248,13 @@ export const conversations = pgTable(
     teamAssigneeId: text("team_assignee_id").references(() => teams.id, { onDelete: "set null" }),
     /** Marked as spam: hidden from every inbox view except Spam, no notifications. */
     spam: boolean("spam").notNull().default(false),
+    /**
+     * The AI agent's part in this conversation: answering, handed to the team, or resolved by
+     * the customer's say-so. Null when it never took part.
+     */
+    aiState: text("ai_state", { enum: ["active", "handed_off", "resolved"] }),
+    /** Answers the AI agent has sent here (it hands off after settings.ai.agent.maxReplies). */
+    aiReplies: integer("ai_replies").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -414,6 +421,8 @@ export const messages = pgTable(
     emailedAt: timestamp("emailed_at", { withTimezone: true }),
     /** Up to 4 reply buttons the contact can tap (agent messages). */
     quickReplies: jsonb("quick_replies").$type<string[]>(),
+    /** Written by the AI agent (a "bot" message shown with the agent's name and avatar). */
+    ai: boolean("ai").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -479,6 +488,8 @@ export const helpArticles = pgTable(
     authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
     position: integer("position").notNull().default(0),
     views: integer("views").notNull().default(0),
+    /** The AI agent and Copilot may use this article (when published). */
+    aiEnabled: boolean("ai_enabled").notNull().default(true),
     /** Intercom-style reactions: 😞 😐 😃 */
     reactionsSad: integer("reactions_sad").notNull().default(0),
     reactionsNeutral: integer("reactions_neutral").notNull().default(0),
@@ -1113,3 +1124,16 @@ export const workflowRuns = pgTable(
     uniqueIndex("workflow_runs_dedupe_idx").on(t.workflowId, t.dedupeKey),
   ],
 );
+
+/* ───────────────────────── AI ───────────────────────── */
+
+/** Knowledge for the AI agent and Copilot that isn't a public help article (Libredesk-style snippets). */
+export const aiSnippets = pgTable("ai_snippets", {
+  id: id(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
