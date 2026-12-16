@@ -47,6 +47,7 @@ settingsRoutes.patch("/:key", requireAdmin, async (c) => {
   if (!(key in defaults)) throw badRequest("Unknown settings key");
   // SSO has its own endpoints (secrets are write-only there).
   if ((key as string) === "sso") throw badRequest("Use Settings → Security to change single sign-on");
+  if ((key as string) === "ai") throw badRequest("Use Settings → AI to change AI settings");
   const patch = z.record(z.string(), z.unknown()).parse(await c.req.json());
   // Only allow keys that exist in the defaults.
   for (const k of Object.keys(patch)) if (!(k in defaults[key])) throw badRequest(`Unknown setting ${key}.${k}`);

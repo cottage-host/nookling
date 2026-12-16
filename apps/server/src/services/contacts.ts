@@ -29,6 +29,7 @@ export async function mergeContacts(fromId: string, intoId: string) {
     await tx.update(schema.conversations).set({ contactId: intoId }).where(eq(schema.conversations.contactId, fromId));
     await tx.update(schema.messages).set({ authorContactId: intoId }).where(eq(schema.messages.authorContactId, fromId));
     await tx.update(schema.posts).set({ authorContactId: intoId }).where(eq(schema.posts.authorContactId, fromId));
+    await tx.update(schema.contactEvents).set({ contactId: intoId }).where(eq(schema.contactEvents.contactId, fromId));
     await tx.update(schema.postComments).set({ authorContactId: intoId }).where(eq(schema.postComments.authorContactId, fromId));
     // Votes/subscriptions have composite PKs; copy then drop to avoid conflicts.
     const votes = await tx.select().from(schema.postVotes).where(eq(schema.postVotes.contactId, fromId));

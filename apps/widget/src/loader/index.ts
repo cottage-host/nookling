@@ -241,6 +241,9 @@ declare global {
       case "close":
         hide();
         break;
+      case "open":
+        show();
+        break;
       case "expand":
         root.classList.toggle("expanded", msg.expanded);
         break;
@@ -557,6 +560,13 @@ declare global {
     onUnreadCountChange: (cb) => {
       if (typeof cb !== "function") return;
       listeners.unread.push(cb as Callback);
+    },
+    /** Something the visitor did, for workflows and the contact page: `trackEvent("export_failed", { format: "csv" })`. */
+    trackEvent: (name, metadata) => {
+      if (typeof name !== "string" || !name.trim()) return console.warn("[Nookling] trackEvent needs an event name");
+      if (metadata != null && (typeof metadata !== "object" || Array.isArray(metadata))) return console.warn("[Nookling] trackEvent metadata must be an object");
+      if (!host) return console.warn("[Nookling] trackEvent: the messenger isn't booted");
+      post({ type: "track", name: name.trim(), metadata: (metadata as Record<string, unknown> | undefined) ?? null, url: location.href });
     },
     getVisitorId: () => info?.contactId ?? null,
     /** Preview mode only: messenger settings to show instead of the saved ones. */

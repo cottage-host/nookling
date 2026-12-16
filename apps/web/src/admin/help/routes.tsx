@@ -5,10 +5,11 @@ import { ArrowDown, ArrowUp, BookOpen, ExternalLink, Eye, EyeOff, Inbox, MoreHor
 import { DocumentEditor,
   CellTitle, DetailRow, DetailSection, DetailsSidebar, FilterBar, Kbd, ModuleLayout, Panel, PanelBody, PanelHeader, ResultsBar, SearchField, Segmented, StatusPill, SubNav, SubNavAction, SubNavGroup, SubNavItem, Table, Td, Th, Tr,
 } from "@/components/kit";
+import { useAiStatus } from "../ai/api";
 import { api, qs } from "@/lib/api";
 import { ago, dateTime } from "@/lib/format";
 import {
-  Avatar, Button, EmptyState, ErrorText, Field, IconButton, Input, MarkdownEditor, Menu, MenuItem, Modal, PageLoader, Select, Textarea, cx, toast,
+  Avatar, Button, EmptyState, ErrorText, Field, IconButton, Input, MarkdownEditor, Menu, MenuItem, Modal, PageLoader, Select, Textarea, Toggle, cx, toast,
 } from "@/components/ui";
 import { COLLECTION_ICONS, CollectionIcon, useSaveShortcut, useUnsavedGuard } from "@/portal/help/shared";
 
@@ -21,7 +22,7 @@ type Collection = {
 type CollectionsResponse = { collections: Collection[]; uncategorizedCount: number; totalCount: number };
 type Reactions = { sad: number; neutral: number; happy: number };
 type Article = {
-  id: string; slug: string; title: string; description: string | null; body?: string; status: "draft" | "published"; collectionId: string | null;
+  id: string; slug: string; title: string; description: string | null; body?: string; status: "draft" | "published"; collectionId: string | null; aiEnabled?: boolean;
   position: number; views: number; reactions: Reactions; publishedAt: string | null; createdAt: string; updatedAt: string;
   author: { id: string; name: string; avatarUrl: string | null } | null;
 };
@@ -363,8 +364,8 @@ function HelpAdmin() {
 
 /* ── Article editor ── */
 
-type Draft = { title: string; description: string; body: string; collectionId: string };
-const emptyDraft: Draft = { title: "", description: "", body: "", collectionId: "" };
+type Draft = { title: string; description: string; body: string; collectionId: string; aiEnabled: boolean };
+const emptyDraft: Draft = { title: "", description: "", body: "", collectionId: "", aiEnabled: true };
 
 function ArticleEditor() {
   const { id } = useParams();
@@ -373,6 +374,7 @@ function ArticleEditor() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const cols = useCollections();
+  const ai = useAiStatus();
   const article = useQuery({ queryKey: ["help-admin", "article", id], queryFn: () => api.get<{ article: Article }>(`/help/admin/articles/${id}`), enabled: !isNew });
   const [draft, setDraft] = useState<Draft | null>(isNew ? { ...emptyDraft, collectionId: params.get("collection") ?? "" } : null);
   const [saved, setSaved] = useState<Draft | null>(isNew ? { ...emptyDraft, collectionId: params.get("collection") ?? "" } : null);
@@ -380,7 +382,7 @@ function ArticleEditor() {
   useEffect(() => {
     const a = article.data?.article;
     if (a && !draft) {
-      const d = { title: a.title, description: a.description ?? "", body: a.body ?? "", collectionId: a.collectionId ?? "" };
+      const d = { title: a.title, description: a.description ?? "", body: a.body ?? "", collectionId: a.collectionId ?? "", aiEnabled: a.aiEnabled ?? true };
       setDraft(d);
       setSaved(d);
     }
@@ -395,7 +397,7 @@ function ArticleEditor() {
     mutationFn: async (action: "save" | "publish" | "unpublish") => {
       if (!draft) throw new Error("Nothing to save");
       if (!draft.title.trim()) throw new Error("Give the article a title before saving.");
-      const body = { title: draft.title, description: draft.description, body: draft.body, collectionId: draft.collectionId || null };
+      const body = { title: draft.title, description: draft.description, body: draft.body, collectionId: draft.collectionId || null, aiEnabled: draft.aiEnabled };
       if (isNew) {
         return api.post<{ article: Article }>("/help/admin/articles", { ...body, status: action === "publish" ? "published" : "draft" });
       }
@@ -521,6 +523,12 @@ function ArticleEditor() {
             <Field label="Description" hint="Shown in search results and lists.">
               <Textarea rows={3} value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="One line about what this answers" />
             </Field>
+            {(ai.data?.features.agent || ai.data?.features.copilot) && (
+              <Toggle
+                label="Let AI use this article"
+                description={`${ai.data.features.agent && ai.data.features.copilot ? `${ai.data.agent.name} and Copilot answer` : ai.data.features.agent ? `${ai.data.agent.name} answers` : "Copilot answers"} from it once it's published.`}
+                checked={draft.aiEnabled} onChange={(v) => set({ aiEnabled: v })} />
+            )}
           </div>
         </DetailSection>
         <DetailSection id="help-article-details" title="Details">

@@ -722,6 +722,11 @@ function Row({ c, active, checked, selecting, onCheck }: { c: ListItem; active: 
             <span className={cx("truncate text-sm", unread ? "font-semibold text-ink" : "font-medium text-ink-2")}>{c.contact?.displayName ?? `${c.ticket?.type?.name ?? "Tracker"} tracker`}</span>
             {c.contact && <ChannelIcon className="size-3.5 shrink-0 text-faint" aria-label={c.channel === "email" ? "Email" : "Chat"} />}
             {c.priority && <Flag className="size-3.5 shrink-0 fill-brass text-brass" aria-label="Priority" />}
+            {c.aiState === "active" && (
+              <span title="The AI agent is answering" className="shrink-0 rounded bg-pine-wash px-1 text-[10px] leading-4 font-semibold tracking-wide text-pine">
+                AI
+              </span>
+            )}
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted tabular-nums">
               {short(c.lastMessageAt)}
               {unread && <span className="size-2 rounded-full bg-brass" aria-label="Unread" />}

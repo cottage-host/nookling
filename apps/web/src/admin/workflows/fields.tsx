@@ -320,7 +320,14 @@ function RuleRow({ rule, catalog, fields, onChange, onRemove }: { rule: Rule; ca
           <Trash2 />
         </IconButton>
       </div>
-      {meta.type === "attribute" && <Input aria-label="Attribute name" placeholder="Attribute name, e.g. plan" value={rule.key ?? ""} onChange={(e) => onChange({ ...rule, key: e.target.value })} />}
+      {(meta.keyed || meta.type === "attribute") && (
+        <Input
+          aria-label={meta.keyed?.label ?? "Attribute name"}
+          placeholder={meta.keyed?.placeholder ?? "Attribute name, e.g. plan"}
+          value={rule.key ?? ""}
+          onChange={(e) => onChange({ ...rule, key: e.target.value })}
+        />
+      )}
       <div className="grid gap-2 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]">
         <Select aria-label="Comparison" value={rule.op} onChange={(e) => onChange({ ...rule, op: e.target.value })}>
           {ops.map((o) => (
@@ -409,7 +416,7 @@ export function ruleText(rule: Rule, catalog: Catalog): string {
   const meta = fieldOf(catalog, rule.field);
   if (!meta) return "Unknown condition";
   const op = catalog.ops[meta.type].find((o) => o.value === rule.op);
-  const name = meta.type === "attribute" ? `${rule.key || "attribute"}` : meta.label;
+  const name = meta.type === "attribute" ? `${rule.key || meta.keyed?.label.toLowerCase() || "attribute"}` : meta.keyed ? `${meta.label} “${rule.key || "…"}”` : meta.label;
   if (!op) return name;
   if (op.noValue) return `${name} ${op.label}`;
   const opts = meta.options ?? (meta.source && meta.source !== "slackChannels" ? catalog.sources[meta.source] : []) ?? [];

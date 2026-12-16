@@ -8,6 +8,7 @@ import { loadRichText } from "./richtext-loader";
 import { connectRealtime, type Realtime } from "./realtime";
 import { darken, isLight, plainText } from "./format";
 import { StoreContext, type Route, type Store, type Tab, type TypingInfo } from "./store";
+import { createActivity } from "./activity";
 import type { BootResponse, Contact, ConversationSummary, Message, RealtimeEvent } from "./types";
 import { Icon, Spinner } from "./ui";
 import { Home } from "./views/Home";
@@ -50,6 +51,8 @@ function bootPayload(token: string | null, s: HostSettings, url: string, referre
 
 const ROOT: Record<Tab, Route> = { home: { name: "home" }, messages: { name: "messages" }, tickets: { name: "tickets" }, help: { name: "help" }, news: { name: "news" } };
 const STANDALONE_KEY = "nookling:standalone-token";
+/** One per frame: events and page reports outlive re-boots. */
+const activity = createActivity();
 /** The staff app's settings preview: boots from unsaved settings, as a visitor who hasn't written yet. */
 const preview = /[#&]preview=1(&|$)/.test(location.hash);
 
@@ -141,12 +144,18 @@ export function App() {
       if (e.type === "typing" && e.from === "agent" && typeof e.conversationId === "string") {
         const id = e.conversationId;
         if (e.typing === false) return clearTyping(id);
-        setTyping((t) => ({ ...t, [id]: { name: String(e.name ?? "Team"), avatarUrl: (e.avatarUrl as string | null) ?? null } }));
+        setTyping((t) => ({ ...t, [id]: { name: String(e.name ?? "Team"), avatarUrl: (e.avatarUrl as string | null) ?? null, ai: e.ai === true } }));
         clearTimeout(typingTimers.current.get(id));
         typingTimers.current.set(id, setTimeout(() => clearTyping(id), 6000));
       }
       if (e.type === "conversation.updated") refreshConversations();
       if (e.type === "socket.open") refreshConversations();
+      // A workflow started a conversation and wants it seen.
+      if (e.type === "messenger.open" && typeof e.conversationId === "string") {
+        refreshConversations();
+        applyView({ view: "conversation", id: e.conversationId });
+        toLoader({ type: "open" });
+      }
     },
     [refreshConversations, sound],
   );
@@ -217,6 +226,7 @@ export function App() {
           setNav({ tab: "home", stack: [ROOT.home] });
         }
         refreshConversations();
+        if (embedded) activity.page(url, res.pageDelays);
         if (pendingNav.current) applyView(pendingNav.current);
         pendingNav.current = null;
       } catch (err) {
@@ -265,6 +275,9 @@ export function App() {
           previewDraft.current = m.settings;
           clearTimeout(previewTimer.current);
           previewTimer.current = setTimeout(() => runBoot(false), 150);
+          break;
+        case "track":
+          if (!preview) activity.track({ name: m.name, metadata: m.metadata, url: m.url });
           break;
         case "reply":
           // Inline reply from a notification card: send it, then show the conversation (as Intercom does).

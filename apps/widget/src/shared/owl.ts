@@ -36,10 +36,11 @@ export function owlArt({ body, eyes, pupils = body, beak = eyes }: OwlColors, { 
 </g>`;
 }
 
-export function owlSvg(colors: OwlColors, { size, className = "", title }: { size?: number; className?: string; title?: string } = {}) {
+/** `animated: false` leaves out the parts only the animation CSS hides, for an owl shown without owlCss. */
+export function owlSvg(colors: OwlColors, { size, className = "", title, animated = true }: { size?: number; className?: string; title?: string; animated?: boolean } = {}) {
   const dims = size ? ` width="${size}" height="${size}"` : "";
   const label = title ? ` role="img" aria-label="${title}"` : ` aria-hidden="true"`;
-  return `<svg class="owl ${className}" viewBox="${OWL_VIEWBOX}"${dims}${label}>${owlArt(colors)}</svg>`;
+  return `<svg class="owl ${className}" viewBox="${OWL_VIEWBOX}"${dims}${label}>${owlArt(colors, { animated })}</svg>`;
 }
 
 /**

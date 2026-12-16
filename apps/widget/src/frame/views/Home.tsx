@@ -4,7 +4,7 @@ import { backdropText, paintBackdrop, readBackdrop, type Backdrop } from "../../
 import { useFetch, useTick } from "../hooks";
 import { ago, plainText, replyTimeShort } from "../format";
 import type { HelpArticleRef, HelpCollection, NewsEntry } from "../types";
-import { Avatar, AvatarStack, Icon } from "../ui";
+import { AiAvatar, Avatar, AvatarStack, Icon } from "../ui";
 import { CreateTicketCard, RecentTicketsCard } from "./Tickets";
 import { StatusCard, ongoing, useStatusSummary } from "./Status";
 import { FeedbackCard } from "./Feedback";
@@ -84,6 +84,8 @@ export function Home() {
             <span class="recent-row">
               {recent.agent ? (
                 <Avatar name={recent.agent.name} url={recent.agent.avatarUrl} size={36} />
+              ) : recent.aiState === "active" && settings.aiAgent ? (
+                <AiAvatar name={settings.aiAgent.name} url={settings.aiAgent.avatarUrl} size={36} />
               ) : (
                 <AvatarStack team={team.slice(0, 1)} size={36} />
               )}

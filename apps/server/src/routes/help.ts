@@ -308,6 +308,7 @@ function adminArticle(a: Article, author?: { id: string; name: string; avatarUrl
     collectionId: a.collectionId,
     position: a.position,
     views: a.views,
+    aiEnabled: a.aiEnabled,
     reactions: { sad: a.reactionsSad, neutral: a.reactionsNeutral, happy: a.reactionsHappy },
     publishedAt: a.publishedAt,
     createdAt: a.createdAt,
@@ -357,6 +358,8 @@ const articleInput = z.object({
   collectionId: z.string().nullish(),
   status: z.enum(["draft", "published"]).optional(),
   slug: z.string().trim().max(80).optional(),
+  /** The AI agent and Copilot may use it. */
+  aiEnabled: z.boolean().optional(),
 });
 
 async function checkCollection(id: string | null | undefined) {
@@ -390,6 +393,7 @@ admin.post("/articles", async (c) => {
       authorId: c.get("user")!.id,
       slug: await uniqueSlug(body.slug || body.title, articleSlugExists),
       position: await nextPosition(collectionId),
+      aiEnabled: body.aiEnabled ?? true,
     })
     .returning();
   return c.json({ article: adminArticle(row) }, 201);
@@ -404,6 +408,7 @@ admin.patch("/articles/:id", async (c) => {
   if (body.title !== undefined) patch.title = body.title;
   if (body.description !== undefined) patch.description = body.description || null;
   if (body.body !== undefined) patch.body = body.body;
+  if (body.aiEnabled !== undefined) patch.aiEnabled = body.aiEnabled;
   if (body.collectionId !== undefined) {
     patch.collectionId = await checkCollection(body.collectionId);
     if (patch.collectionId !== existing.collectionId) patch.position = await nextPosition(patch.collectionId);

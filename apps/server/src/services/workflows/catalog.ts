@@ -10,7 +10,7 @@
  */
 
 /** The objects a run can be about. A trigger provides some; steps and fields need some. */
-export const OBJECTS = ["conversation", "contact", "message", "post", "comment", "entry", "incident", "component"] as const;
+export const OBJECTS = ["conversation", "contact", "message", "post", "comment", "entry", "incident", "component", "event", "page"] as const;
 export type Obj = (typeof OBJECTS)[number];
 
 /** Lists the builder fills option pickers from (sent with the catalog). */
@@ -53,6 +53,8 @@ export type FieldMeta = {
   source?: Source;
   /** Shown under the picker, e.g. what a time is measured in. */
   hint?: string;
+  /** The rule names something first (an attribute, an event): the builder asks for it. */
+  keyed?: { label: string; placeholder: string };
 };
 
 export type ActionMeta = {
@@ -66,9 +68,13 @@ export type ActionMeta = {
   customerFacing?: boolean;
   /** Ends a path: the workflow continues inside one of this step's own paths. */
   structure?: "branches" | "buttons";
+  /** Objects the step creates, which the steps after it can use. */
+  provides?: Obj[];
+  /** Left out of the step menu (its feature is off); steps already placed still show. */
+  hidden?: boolean;
 };
 
-export const TRIGGER_GROUPS = ["Conversations", "Tickets", "People", "Feedback", "Changelog", "Status", "Reusable"] as const;
+export const TRIGGER_GROUPS = ["Conversations", "Tickets", "People", "Events and pages", "Feedback", "Changelog", "Status", "Reusable"] as const;
 export type TriggerGroup = (typeof TRIGGER_GROUPS)[number];
 
 const CONV: Obj[] = ["conversation", "contact"];
@@ -113,6 +119,28 @@ const INCIDENT_STATUSES: Option[] = [
   { value: "completed", label: "Completed" },
 ];
 const WEEKDAYS: Option[] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d, i) => ({ value: String(i + 1), label: d }));
+
+/** How often one contact can set off an event or page workflow. */
+export const FREQUENCIES: Option[] = [
+  { value: "once", label: "Once per person" },
+  { value: "weekly", label: "At most once a week" },
+  { value: "daily", label: "At most once a day" },
+  { value: "always", label: "Every time" },
+];
+const frequency = (def: string): ParamMeta => ({
+  key: "frequency",
+  label: "How often per person",
+  kind: "select",
+  options: FREQUENCIES,
+  default: def,
+  required: true,
+  help: "Stops one person getting the same workflow over and over.",
+});
+export const PAGE_MATCHES: Option[] = [
+  { value: "contains", label: "URL contains" },
+  { value: "is", label: "URL is exactly" },
+  { value: "pattern", label: "URL matches a pattern" },
+];
 
 const minutes = (label: string, def: number, help?: string): ParamMeta => ({
   key: "minutes",
@@ -247,6 +275,51 @@ export const TRIGGERS: TriggerMeta[] = [
     label: "When a contact is created",
     description: "Someone new arrives from the messenger, email, the portal, an import or the API.",
     provides: ["contact"],
+  },
+  // Events and pages
+  {
+    type: "contact.event",
+    group: "Events and pages",
+    label: "When a customer triggers an event",
+    description: "Your website or app sends an event, from the messenger (Nookling(\"trackEvent\", …)) or the API. Test its data with conditions.",
+    provides: ["contact", "event"],
+    config: [
+      {
+        key: "event",
+        label: "Event name",
+        kind: "text",
+        required: true,
+        placeholder: "e.g. export_failed",
+        help: "Matched without regard to case.",
+      },
+      frequency("daily"),
+    ],
+  },
+  {
+    type: "contact.page_visit",
+    group: "Events and pages",
+    label: "When a customer visits a page",
+    description: "Someone with the messenger installed opens a page on your website or app.",
+    provides: ["contact", "page"],
+    config: [
+      { key: "match", label: "Page", kind: "select", options: PAGE_MATCHES, default: "contains", required: true },
+      {
+        key: "url",
+        label: "URL",
+        kind: "text",
+        required: true,
+        placeholder: "/pricing",
+        help: "With a pattern, * stands for any text: https://example.com/docs/*",
+      },
+      {
+        key: "seconds",
+        label: "After this many seconds on the page",
+        kind: "number",
+        default: 0,
+        help: "0 starts it as soon as the page opens. Only time with the page in view counts.",
+      },
+      frequency("once"),
+    ],
   },
   // Feedback
   {
@@ -489,6 +562,54 @@ export const FIELDS: FieldMeta[] = [
     group: "Person",
     type: "attribute",
     needs: ["contact"],
+    keyed: { label: "Attribute name", placeholder: "Attribute name, e.g. plan" },
+  },
+  {
+    key: "contact.event_count",
+    label: "Times they did an event",
+    group: "Person",
+    type: "number",
+    needs: ["contact"],
+    keyed: { label: "Event name", placeholder: "Event name, e.g. export_failed" },
+  },
+  {
+    key: "contact.days_since_event",
+    label: "Days since they last did an event",
+    group: "Person",
+    type: "number",
+    needs: ["contact"],
+    keyed: { label: "Event name", placeholder: "Event name, e.g. export_failed" },
+    hint: "“is not set” means they never did it",
+  },
+  {
+    key: "contact.open_conversations",
+    label: "Open conversations",
+    group: "Person",
+    type: "number",
+    needs: ["contact"],
+  },
+  // Event and page
+  {
+    key: "event.name",
+    label: "Event name",
+    group: "Event",
+    type: "text",
+    needs: ["event"],
+  },
+  {
+    key: "event.metadata",
+    label: "Event data",
+    group: "Event",
+    type: "attribute",
+    needs: ["event"],
+    keyed: { label: "Data key", placeholder: "Data key, e.g. error_code" },
+  },
+  {
+    key: "page.url",
+    label: "Page URL",
+    group: "Page",
+    type: "text",
+    needs: ["page"],
   },
   {
     key: "company.name",
@@ -720,6 +841,14 @@ export const FIELDS: FieldMeta[] = [
     hint: "0 to 23, in the workspace's time zone",
   },
   {
+    key: "team.online",
+    label: "A teammate is online",
+    group: "Time",
+    type: "bool",
+    needs: [],
+    hint: "Someone has Nookling open and isn't set to away",
+  },
+  {
     key: "workflow.reply",
     label: "Customer's reply",
     group: "This workflow",
@@ -749,6 +878,48 @@ export const ACTIONS: ActionMeta[] = [
     customerFacing: true,
   },
   {
+    type: "start_conversation",
+    label: "Start a conversation",
+    group: "Messages",
+    description: "Message the person in the messenger first, as Ollie, a teammate or your workspace. Later steps (buttons, Let Ollie answer, assign) carry on in the new conversation.",
+    needs: ["contact"],
+    params: [
+      {
+        key: "from",
+        label: "From",
+        kind: "select",
+        required: true,
+        default: "workspace",
+        options: [
+          { value: "workspace", label: "Your workspace" },
+          { value: "ai", label: "Ollie, the AI agent" },
+          { value: "teammate", label: "A teammate" },
+        ],
+      },
+      { key: "userId", label: "Teammate", kind: "select", source: "users", required: true, showIf: { key: "from", equals: "teammate" } },
+      body("Message", "Hi {first_name|there}, looks like the export didn't work. Want a hand?"),
+      {
+        key: "display",
+        label: "Show it",
+        kind: "select",
+        default: "open",
+        required: true,
+        options: [
+          { value: "open", label: "Open the messenger" },
+          { value: "notify", label: "As a notification" },
+        ],
+      },
+      {
+        key: "skipIfOpen",
+        label: "Skip people who already have an open conversation",
+        kind: "bool",
+        default: true,
+      },
+    ],
+    customerFacing: true,
+    provides: ["conversation"],
+  },
+  {
     type: "reply_buttons",
     label: "Reply buttons",
     group: "Messages",
@@ -774,6 +945,15 @@ export const ACTIONS: ActionMeta[] = [
         help: "Optional. Leave empty to only use it in this workflow.",
       },
     ],
+    customerFacing: true,
+  },
+  {
+    type: "ai_agent",
+    label: "Let Ollie answer",
+    group: "Messages",
+    description: "Hand the conversation to Ollie, the AI agent (Settings → Ollie AI agent). It answers from your help center and snippets, and passes it to the team when it can't help.",
+    needs: ["conversation"],
+    params: [],
     customerFacing: true,
   },
   // Conversation
@@ -1242,6 +1422,8 @@ export const PLACEHOLDERS: { key: string; label: string; needs: Obj[] }[] = [
   { key: "incident.url", label: "Incident link", needs: ["incident"] },
   { key: "component.name", label: "Component", needs: ["component"] },
   { key: "component.status", label: "Component status", needs: ["component"] },
+  { key: "event.name", label: "Event name", needs: ["event"] },
+  { key: "page.url", label: "Page URL", needs: ["page"] },
   { key: "status.url", label: "Status page link", needs: [] },
   { key: "workspace.name", label: "Workspace name", needs: [] },
 ];

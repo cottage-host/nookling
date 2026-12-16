@@ -38,6 +38,7 @@ Nookling is an open-source alternative to Intercom and Featurebase. The [documen
 | **Feedback** | Boards, voting, comments, statuses, merging, moderation and email updates to voters. Includes a public roadmap. | Featurebase |
 | **Changelog** | Release notes with categories, reactions, scheduling, an RSS feed, and email to subscribers and to voters on shipped requests. | Featurebase |
 | **Status page** | Components with built-in HTTP monitors, 90-day uptime bars, incidents, maintenance windows, subscriptions, RSS and a badge. | Statuspage / Instatus |
+| **AI (optional)** | Ollie, an AI agent that answers customers in the messenger from your help center and private snippets, cites the articles it used and hands over to your team. AI writing tools in the reply box, conversation summaries and a Copilot panel for teammates. Works with Claude or any OpenAI-compatible server, including models you run yourself. Each part has its own switch. | Intercom Fin and Copilot |
 | **Platform** | Companies with revenue on feedback, custom domains, Slack, GitHub and Linear integrations, REST API with keys and signed webhooks, CSV import and export (contacts, posts, articles, changelog, conversations) plus a JSON backup, and OpenID Connect single sign-on for teammates and portal users. | Intercom / Featurebase |
 
 ## Run it
@@ -74,6 +75,18 @@ Copy the snippet from **Settings → Messenger** in the admin. It looks like thi
 
 `user_hash` is `HMAC-SHA256(identity secret, user_id)` as hex, computed on your server. To require it, turn on **Require verification**.
 
+### Events and page visits
+
+Send what people do in your app as events. They show on the contact, and workflows can start from them ("When a customer triggers an event") or test them in conditions:
+
+```js
+Nookling("trackEvent", "export_failed", { format: "csv", error_code: "E42" });
+```
+
+From your backend, `POST /api/v1/events` with `name`, `metadata`, and `external_id`, `email` or `contact_id`. Metadata is up to 20 flat keys.
+
+"When a customer visits a page" workflows start when someone opens a matching URL, optionally after some seconds on it. The messenger reports pages only while such a workflow is live. Both triggers can use **Start a conversation** to message the person first, as Ollie, a teammate or the workspace. Each has a cap on how often one person gets it.
+
 ### Email
 
 - **System email:** set `SMTP_*`. Nookling uses it for sign-in links, invites and staff notifications, and for replies from teams without their own server.
@@ -105,6 +118,15 @@ Teammates can answer customers by replying in a conversation's Slack thread. The
 - **Linear:** in **Settings → Integrations → Linear**, paste a personal API key and pick a default team. In Linear's **Settings → API → Webhooks**, add the URL shown for *Issues* events, then paste Linear's signing secret back into the page.
 
 Teammates can then create or link issues from a feedback post or a conversation. When every issue linked to a post is done, the post moves to the status you mapped (by default *Complete*), and voters get the usual status email. If your server can't receive webhooks, leave the 10-minute check on. `GITHUB_API_URL` and `LINEAR_API_URL` point the integrations at GitHub Enterprise or a proxy.
+
+### AI
+
+AI is off until you turn it on in **Settings → AI**. Pick a provider:
+
+- **Claude:** paste an API key from the [Claude Console](https://platform.claude.com/settings/keys), or set `ANTHROPIC_API_KEY` in `.env`, and choose a model.
+- **OpenAI-compatible:** any server with a `/chat/completions` endpoint, like OpenAI, OpenRouter, or Ollama and LM Studio on your own hardware. Enter its base URL, an API key if it needs one, and the model's ID.
+
+Keys are encrypted with `SECRET_KEY`. Then turn on the parts you want: **Ollie AI agent** (set it up under **Settings → Ollie AI agent**), writing tools in the reply box, summaries and Copilot. Nookling sends the conversation and the matching help articles and snippets to the provider when a feature runs, and nothing at all while AI is off. Ollie answers only from published help articles (an article can opt out) and the snippets you write, and it hands the conversation to your team when it can't help, when the customer asks for a person, or after a set number of answers. A workflow's **Let Ollie answer** step hands it a conversation if you'd rather choose when it answers.
 
 ### Custom domains
 

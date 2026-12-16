@@ -47,6 +47,8 @@ export type ToFrame =
   | { ing: 1; to: "frame"; type: "navigate"; target: FrameView }
   /** Inline reply typed into a notification card while the messenger is closed. */
   | { ing: 1; to: "frame"; type: "reply"; conversationId: string; body: string }
+  /** `Nookling("trackEvent", name, metadata)` on the host page. */
+  | { ing: 1; to: "frame"; type: "track"; name: string; metadata: Record<string, unknown> | null; url: string }
   /** Preview mode: unsaved messenger settings from the staff app. */
   | { ing: 1; to: "frame"; type: "preview"; settings: Record<string, unknown> };
 
@@ -70,6 +72,8 @@ export type ToLoader =
   | { ing: 1; to: "loader"; type: "boot-failed"; error: string }
   | { ing: 1; to: "loader"; type: "token"; token: string; contactId?: string }
   | { ing: 1; to: "loader"; type: "close" }
+  /** A workflow started a conversation and wants the messenger open on it. */
+  | { ing: 1; to: "loader"; type: "open" }
   /** Articles and news entries open wider, as in Intercom; the reader can collapse them back. */
   | { ing: 1; to: "loader"; type: "expand"; expanded: boolean }
   | { ing: 1; to: "loader"; type: "unread"; count: number }

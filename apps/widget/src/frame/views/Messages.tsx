@@ -2,7 +2,7 @@ import { useEffect } from "preact/hooks";
 import { useStore } from "../store";
 import { useTick } from "../hooks";
 import { ago, plainText } from "../format";
-import { Avatar, AvatarStack, Empty, Icon, Spinner, ViewHeader } from "../ui";
+import { AiAvatar, Avatar, AvatarStack, Empty, Icon, Spinner, ViewHeader } from "../ui";
 import { StateChip } from "./Tickets";
 
 export function Messages() {
@@ -29,11 +29,12 @@ export function Messages() {
               const m = c.lastMessage;
               const preview = plainText(m.body) || (m.attachments[0] ? `📎 ${m.attachments[0].filename}` : "");
               const who = m.author.type === "contact" ? "You" : m.author.type === "system" ? s.boot.settings.workspace.name : m.author.name;
-              const name = c.agent?.name ?? s.boot.settings.workspace.name;
+              const ai = !c.agent && c.aiState === "active" ? s.boot.settings.aiAgent : null;
+              const name = c.agent?.name ?? ai?.name ?? s.boot.settings.workspace.name;
               return (
                 <li key={c.id}>
                   <button type="button" class={`conv-row${c.unreadCount ? " unread" : ""}`} onClick={() => s.push({ name: "conversation", id: c.id })}>
-                    {c.agent ? <Avatar name={c.agent.name} url={c.agent.avatarUrl} size={40} /> : <TeamAvatar />}
+                    {c.agent ? <Avatar name={c.agent.name} url={c.agent.avatarUrl} size={40} /> : ai ? <AiAvatar name={ai.name} url={ai.avatarUrl} size={40} /> : <TeamAvatar />}
                     <span class="conv-text">
                       <span class="conv-top">
                         <span class="conv-name">{c.ticket ? `${c.ticket.type?.icon ?? "🎫"} ${c.ticket.title}` : name}</span>

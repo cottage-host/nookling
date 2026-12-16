@@ -5,6 +5,7 @@ import { publish } from "../lib/realtime.js";
 import { excerpt } from "../lib/markdown.js";
 import { publicUser } from "../lib/auth.js";
 import { contactDisplayName } from "./contacts.js";
+import { getSetting } from "../lib/settings.js";
 import { emitConversationChanges, emitConversationCreated, emitTicketStateChanged } from "./webhooks/events.js";
 
 /**
@@ -19,7 +20,7 @@ type TicketTypeRow = typeof schema.ticketTypes.$inferSelect;
 export type Message = typeof schema.messages.$inferSelect;
 export type Attachment = Message["attachments"][number];
 
-export type AuthorInfo = { type: Message["authorType"]; id: string | null; name: string; avatarUrl: string | null };
+export type AuthorInfo = { type: Message["authorType"]; id: string | null; name: string; avatarUrl: string | null; /** The AI agent. */ ai?: boolean };
 
 /** Public JSON shape of a message, with its author resolved. */
 export type MessageDTO = {
@@ -77,6 +78,7 @@ export const isCustomerTicket = (conv: Pick<Conversation, "ticketTypeId" | "tick
 export const contactConversationPatch = (c: Conversation) => ({
   id: c.id,
   status: c.status,
+  aiState: c.aiState,
   ...(isCustomerTicket(c) ? { ticketState: c.ticketState, ticketTitle: c.ticketTitle } : {}),
 });
 
@@ -90,16 +92,21 @@ type ConversationHook = (conv: Conversation, change: Record<string, unknown>, ac
 const conversationHooks: ConversationHook[] = [];
 export const onConversationUpdated = (fn: ConversationHook) => void conversationHooks.push(fn);
 
-export async function resolveAuthors(msgs: Pick<Message, "authorType" | "authorUserId" | "authorContactId">[]) {
+export async function resolveAuthors(msgs: (Pick<Message, "authorType" | "authorUserId" | "authorContactId"> & { ai?: boolean })[]) {
   const userIds = [...new Set(msgs.map((m) => m.authorUserId).filter(Boolean))] as string[];
   const contactIds = [...new Set(msgs.map((m) => m.authorContactId).filter(Boolean))] as string[];
   const [users, contacts] = await Promise.all([
     userIds.length ? db.select().from(schema.users).where(inArray(schema.users.id, userIds)) : [],
     contactIds.length ? db.select().from(schema.contacts).where(inArray(schema.contacts.id, contactIds)) : [],
   ]);
+  const aiAgent = msgs.some((m) => (m as Partial<Message>).ai) ? (await getSetting("ai")).agent : null;
+  // Workflow messages speak as the workspace, as their steps say.
+  const ws = msgs.some((m) => m.authorType === "bot" && !m.ai) ? await getSetting("workspace") : null;
   return {
+    workspace: ws ? { name: ws.name || "Bot", avatarUrl: ws.logoUrl || null } : null,
     users: new Map(users.map((u) => [u.id, u])),
     contacts: new Map(contacts.map((c) => [c.id, c])),
+    aiAgent: aiAgent ? { name: aiAgent.name || "AI agent", avatarUrl: aiAgent.avatarUrl ?? null } : null,
   };
 }
 
@@ -111,8 +118,15 @@ export function toMessageDTO(m: Message, authors: Awaited<ReturnType<typeof reso
   } else if (m.authorType === "contact" && m.authorContactId && authors.contacts.get(m.authorContactId)) {
     const c = authors.contacts.get(m.authorContactId)!;
     author = { type: "contact", id: c.id, name: contactDisplayName(c), avatarUrl: c.avatarUrl };
+  } else if (m.ai) {
+    author = { type: "bot", id: "ai-agent", name: authors.aiAgent?.name ?? "AI agent", avatarUrl: authors.aiAgent?.avatarUrl ?? null, ai: true };
   } else {
-    author = { type: m.authorType, id: null, name: m.authorType === "bot" ? "Bot" : m.authorType === "agent" ? "Team member" : m.authorType === "contact" ? "Customer" : "System", avatarUrl: null };
+    author = {
+      type: m.authorType,
+      id: null,
+      name: m.authorType === "bot" ? (authors.workspace?.name ?? "Bot") : m.authorType === "agent" ? "Team member" : m.authorType === "contact" ? "Customer" : "System",
+      avatarUrl: m.authorType === "bot" ? (authors.workspace?.avatarUrl ?? null) : null,
+    };
   }
   return {
     id: m.id,
@@ -191,6 +205,8 @@ export async function addMessage(input: {
   quickReplies?: string[] | null;
   /** An agent reply to a closed conversation reopens it, unless it's "Send and close". */
   keepClosed?: boolean;
+  /** Written by the AI agent (authorType "bot"). */
+  ai?: boolean;
 }) {
   let conv = await db.query.conversations.findFirst({ where: eq(schema.conversations.id, input.conversationId) });
   if (!conv) throw new Error("Conversation not found");
@@ -216,6 +232,7 @@ export async function addMessage(input: {
       emailMessageId: input.emailMessageId ?? null,
       event: input.event ?? null,
       quickReplies,
+      ai: input.ai ?? false,
       createdAt: now,
     })
     .returning();

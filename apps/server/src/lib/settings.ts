@@ -100,6 +100,63 @@ export const defaults = {
     /** Show the 90-day uptime bars and percentages (for components that have uptime turned on). */
     showUptime: true,
   },
+  /**
+   * AI (see services/ai). Off until an admin connects a provider. Served only through
+   * /api/ai/settings, where the API key is write-only.
+   */
+  ai: {
+    enabled: false,
+    /** Anthropic's Claude, or any OpenAI-compatible endpoint (OpenAI, OpenRouter, Ollama, LM Studio …). */
+    provider: "anthropic" as "anthropic" | "openai",
+    /** API key, encrypted with encryptSecret. Optional for local OpenAI-compatible servers. */
+    apiKey: null as string | null,
+    /** OpenAI-compatible base URL, e.g. https://api.openai.com/v1 or http://localhost:11434/v1. */
+    baseUrl: "",
+    model: "claude-opus-5-5",
+    /** Added to every AI request, e.g. "We're Acme; write in British English". */
+    instructions: "",
+    /** Each part can be switched off on its own. */
+    features: { agent: true, compose: true, summarize: true, copilot: true },
+    /** Writing actions in the reply box, editable by admins. */
+    prompts: [
+      { id: "friendly", title: "Make it friendlier", prompt: "Make the text more friendly and approachable." },
+      { id: "concise", title: "Make it concise", prompt: "Make the text more concise and to the point." },
+      { id: "professional", title: "Make it professional", prompt: "Make the text sound more formal and professional." },
+      { id: "empathy", title: "Add empathy", prompt: "Add empathy to the text while keeping its meaning." },
+      { id: "grammar", title: "Fix grammar and spelling", prompt: "Fix spelling and grammar mistakes while keeping the meaning and tone." },
+      { id: "translate", title: "Translate to the customer's language", prompt: "Translate the text into the language the customer writes in. If they write in the same language as the text, return it unchanged." },
+    ] as { id: string; title: string; prompt: string }[],
+    /** The AI agent that answers customers. */
+    agent: {
+      enabled: false,
+      name: "Ollie",
+      avatarUrl: null as string | null,
+      /** Where it answers. */
+      channels: { chat: true, email: false },
+      /** Answer new conversations by itself. Off: only where a workflow's "Let Ollie answer" step hands it over. */
+      autoAnswer: true,
+      /** How it should answer, in the admin's words. */
+      instructions: "",
+      /** Rules it must never break. */
+      guardrails: "",
+      /** Shown to the customer while the agent is answering. */
+      notice: "You're chatting with our AI agent. Ask for a person any time.",
+      tone: "friendly" as "friendly" | "professional" | "neutral" | "casual",
+      length: "balanced" as "concise" | "balanced" | "detailed",
+      /** Allowed reply languages; empty = the customer's language. */
+      languages: [] as string[],
+      /** Offer to hand over to a person when it can't help (off: it only says it can't help). */
+      handoff: true,
+      /** Team the conversation goes to on handoff (null = stays unassigned). */
+      handoffTeamId: null as string | null,
+      /** Link the help articles an answer used. */
+      citations: true,
+      /** Answers in one conversation before it hands off. */
+      maxReplies: 6,
+      /** Close the conversation when the customer says the answer helped. */
+      closeWhenResolved: true,
+    },
+  },
   /** OIDC single sign-on (see services/oidc.ts). Client secrets never leave the server. */
   sso: {
     team: {
@@ -170,6 +227,8 @@ export async function getAllSettings() {
   for (const k of keys) (out as Record<string, unknown>)[k] = await getSetting(k);
   // SSO config (incl. client secrets) is served only through the admin-only /api/auth/sso endpoints.
   delete (out as Partial<Settings>).sso;
+  // AI settings (incl. the encrypted API key) are served by /api/ai/settings.
+  delete (out as Partial<Settings>).ai;
   return out;
 }
 
@@ -195,16 +254,21 @@ export function effectiveModules(w: Settings["workspace"]) {
 }
 
 export async function publicSettings() {
-  const [workspace, widget, feedback, status] = await Promise.all([
+  const [workspace, widget, feedback, status, ai] = await Promise.all([
     getSetting("workspace"),
     getSetting("widget"),
     getSetting("feedback"),
     getSetting("status"),
+    getSetting("ai"),
   ]);
+  const agent = { ...defaults.ai.agent, ...ai.agent };
+  const connected = ai.enabled && Boolean(ai.model) && (ai.provider === "openai" ? Boolean(ai.baseUrl) : Boolean(ai.apiKey || process.env.ANTHROPIC_API_KEY));
   return {
     workspace: { name: workspace.name, logoUrl: workspace.logoUrl, brandColor: workspace.brandColor, modules: effectiveModules(workspace), features: workspace.features },
     widget: { ...widget, allowedOrigins: undefined, color: widget.color ?? workspace.brandColor },
     feedback: { allowAnonymousVoting: feedback.allowAnonymousVoting, defaultSort: feedback.defaultSort },
     status: { title: status.title },
+    /** The AI agent, when it's answering (the messenger labels its messages and shows the notice). */
+    aiAgent: connected && ai.features?.agent !== false && agent.enabled ? { name: agent.name, avatarUrl: agent.avatarUrl, notice: agent.notice } : null,
   };
 }

@@ -3,7 +3,7 @@ import { db, schema } from "../../db/index.js";
 import { config } from "../../config.js";
 import { publish } from "../../lib/realtime.js";
 import { excerpt } from "../../lib/markdown.js";
-import { addMessage, updateConversation, type Actor } from "../conversations.js";
+import { addMessage, createConversation, updateConversation, type Actor } from "../conversations.js";
 import { convertToTicket } from "../tickets.js";
 import { queueEmail } from "../email.js";
 import { pushToUsers } from "../push.js";
@@ -12,7 +12,8 @@ import { postMessage } from "../integrations/slack/notify.js";
 import { toMrkdwn } from "../integrations/slack/format.js";
 import { changeStatus, createComment, insertPost } from "../../routes/feedback.js";
 import { actionMeta } from "./catalog.js";
-import { has, renderTemplate, type Ctx } from "./context.js";
+import { adopt, agentAvailable, takeOver } from "../ai/agent.js";
+import { fieldValue, has, renderTemplate, type Ctx } from "./context.js";
 import type { Step } from "./definition.js";
 
 /** Who a run acts as. Teammate-only records (post comments, status changes) need a person. */
@@ -29,6 +30,8 @@ export type ActionResult = {
   ok?: boolean;
   /** Stop here and resume later. */
   wait?: { kind: "time"; until: Date } | { kind: "reply" };
+  /** End the run here (e.g. the person was skipped). */
+  stop?: boolean;
 };
 
 const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
@@ -78,6 +81,8 @@ export async function runAction(ctx: Ctx, step: Step, info: RunInfo): Promise<Ac
       await addMessage({ conversationId: conv!.id, authorType: "bot", body });
       return { note: "Sent a message" };
     }
+    case "start_conversation":
+      return startConversation(ctx, p, text);
     case "reply_buttons": {
       const body = (await text(p.body)).trim();
       const labels = (step.buttons ?? []).map((b) => b.label.trim()).filter(Boolean);
@@ -101,6 +106,9 @@ export async function runAction(ctx: Ctx, step: Step, info: RunInfo): Promise<Ac
         wait: { kind: "reply" },
       };
     }
+
+    case "ai_agent":
+      return takeOver(conv!.id);
 
     /* ── Conversation ── */
     case "add_note": {
@@ -461,4 +469,50 @@ export function formatMinutes(m: number) {
   if (m % 1440 === 0) return `${m / 1440} day${m === 1440 ? "" : "s"}`;
   if (m % 60 === 0) return `${m / 60} hour${m === 60 ? "" : "s"}`;
   return `${m} minute${m === 1 ? "" : "s"}`;
+}
+
+/**
+ * Outbound: open a messenger conversation with the person, the first message from the workspace,
+ * a teammate or the AI agent. The run carries on in it, so later steps (buttons, assign, Let
+ * Ollie answer) work as in any conversation.
+ */
+async function startConversation(ctx: Ctx, p: Record<string, unknown>, text: (v: unknown) => Promise<string>): Promise<ActionResult> {
+  const contact = ctx.contact!;
+  if (contact.blocked) return { ok: false, stop: true, note: "Skipped: this person is blocked" };
+  if (p.skipIfOpen !== false && Number(await fieldValue(ctx, "contact.open_conversations")) > 0)
+    return { ok: false, stop: true, note: "Skipped: they already have an open conversation" };
+  const body = (await text(p.body)).trim();
+  if (!body) return { ok: false, stop: true, note: "Skipped: the message is empty" };
+
+  let from = str(p.from) || "workspace";
+  let note = "";
+  let userId: string | null = null;
+  if (from === "teammate") {
+    userId = str(p.userId) || null;
+    const user = userId ? await db.query.users.findFirst({ where: eq(schema.users.id, userId) }) : null;
+    if (!user) {
+      from = "workspace";
+      note = " (that teammate no longer exists, so it's from the workspace)";
+    }
+  } else if (from === "ai" && !(await agentAvailable())) {
+    from = "workspace";
+    note = " (Ollie is off, so it's from the workspace)";
+  }
+
+  const conv = await createConversation({ contactId: contact.id, channel: "chat", assigneeId: from === "teammate" ? userId : null });
+  ctx.conversation = conv;
+  ctx.conversationTagIds = [];
+  ctx.refs.conversationId = conv.id;
+  if (from === "ai") await adopt(conv.id);
+  await addMessage({
+    conversationId: conv.id,
+    authorType: from === "teammate" ? "agent" : "bot",
+    authorUserId: from === "teammate" ? userId : null,
+    body,
+    ai: from === "ai",
+  });
+  ctx.conversation = (await db.query.conversations.findFirst({ where: eq(schema.conversations.id, conv.id) })) ?? conv;
+  // The messenger opens on it, if it's on screen; otherwise the message waits there, unread.
+  if (str(p.display || "open") === "open") publish(`contact:${contact.id}`, { type: "messenger.open", conversationId: conv.id });
+  return { note: `Started conversation #${conv.number}${note}` };
 }

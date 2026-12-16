@@ -27,6 +27,8 @@ export type WidgetSettings = {
   /** Home screen background. Missing on servers older than the setting. */
   background?: Partial<BackdropSettings>;
   workspace: { name: string; logoUrl: string | null };
+  /** The AI agent, when it's answering customers (older servers leave this out). */
+  aiAgent?: { name: string; avatarUrl: string | null; notice: string } | null;
 };
 export type TeamMember = { name: string; avatarUrl: string | null };
 export type BootResponse = {
@@ -37,6 +39,8 @@ export type BootResponse = {
   online: boolean;
   unreadCount: number;
   tickets?: { enabled: boolean; count: number; types: TicketTypePublic[] };
+  /** Seconds on a page that workflows wait for (0: on opening it). Empty: report no pages. */
+  pageDelays?: number[];
 };
 
 export type TicketState = "submitted" | "in_progress" | "waiting_on_customer" | "resolved";
@@ -60,7 +64,7 @@ export type TicketInfo = {
   attributes: { id: string; name: string; type: TicketField["type"]; value: unknown }[];
   createdAt: string;
 };
-export type Author = { type: "contact" | "agent" | "system" | "bot"; id: string | null; name: string; avatarUrl: string | null };
+export type Author = { type: "contact" | "agent" | "system" | "bot"; id: string | null; name: string; avatarUrl: string | null; /** The AI agent. */ ai?: boolean };
 export type Attachment = { id: string; filename: string; contentType: string; size: number; url: string };
 export type Message = {
   id: string;
@@ -86,6 +90,8 @@ export type ConversationSummary = {
   lastMessage: Message;
   unreadCount: number;
   agent: Agent | null;
+  /** The AI agent is answering ("active"), handed over, or resolved it. */
+  aiState?: "active" | "handed_off" | "resolved" | null;
   rating: number | null;
   createdAt: string;
   ticket?: TicketInfo | null;
@@ -101,6 +107,8 @@ export type ConversationDetail = {
   closedAt: string | null;
   createdAt: string;
   assignee: Agent | null;
+  /** The AI agent is answering ("active"), handed over, or resolved it. */
+  aiState?: "active" | "handed_off" | "resolved" | null;
 };
 
 /* Help center (public API owned by the help module). */
