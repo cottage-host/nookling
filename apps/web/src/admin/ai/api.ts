@@ -42,6 +42,7 @@ export type AiSettingsPatch = Partial<Omit<AiSettings, "hasKey" | "keyHint" | "e
 
 export type AiStatus = {
   connected: boolean;
+  agentSwitchedOn: boolean;
   features: AiFeatures;
   prompts: { id: string; title: string }[];
   agent: { name: string; avatarUrl: string | null };

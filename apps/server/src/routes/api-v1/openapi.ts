@@ -44,6 +44,16 @@ const schemas: Record<string, Schema> = {
     company: { oneOf: [ref("CompanyRef"), { type: "null" }], description: "The contact's primary company" },
     companies: arr(ref("CompanyRef"), "Every company the contact belongs to, primary first"),
   }),
+  Event: model({
+    object: en(["event"]),
+    id: str(),
+    contact_id: str(),
+    name: str("As sent, e.g. export_failed"),
+    metadata: obj("Flat key/value data sent with the event"),
+    url: nstr("The page it happened on (messenger events)"),
+    source: en(["messenger", "api"]),
+    created_at: date(),
+  }),
   CompanyRef: model({ object: en(["company"]), id: str(), external_id: nstr(), name: str(), plan: nstr(), monthly_spend: { type: ["number", "null"] }, primary: bool() }),
   Company: model({
     object: en(["company"]),
@@ -302,6 +312,19 @@ const ops: Op[] = [
   { method: "get", path: "/contacts/{id}", tag: "Contacts", summary: "Get a contact", res: "Contact" },
   { method: "patch", path: "/contacts/{id}", tag: "Contacts", summary: "Update a contact", body: { email: nstr(), external_id: nstr(), name: nstr(), avatar_url: nstr(), attributes: obj("Merged; null removes a key") }, res: "Contact", example: { name: "Ada King", attributes: { plan: "enterprise" } } },
   { method: "delete", path: "/contacts/{id}", tag: "Contacts", summary: "Delete a contact", description: "Also deletes the contact's conversations." },
+  {
+    method: "post",
+    path: "/events",
+    tag: "Events",
+    summary: "Track an event",
+    description:
+      "Something a contact did in your app. Name the contact with contact_id, external_id or email. Names are 1–100 letters, digits, spaces or _ . : -; metadata is up to 20 keys of text, numbers, booleans or null. Events show on the contact and start \"When a customer triggers an event\" workflows, unless created_at is more than 10 minutes ago.",
+    body: { name: str(), contact_id: str(), external_id: str(), email: str(), metadata: obj(), created_at: date("When it happened. Defaults to now.") },
+    res: "Event",
+    created: true,
+    example: { external_id: "user_42", name: "export_failed", metadata: { format: "csv", error_code: "E42" } },
+  },
+  { method: "get", path: "/contacts/{id}/events", tag: "Events", summary: "List a contact's events", description: "Newest first.", query: { limit: int("1–200, default 50"), before: date("Only events before this time") }, res: "Event", list: true },
 
   { method: "get", path: "/companies", tag: "Companies", summary: "List companies", query: { ...PAGE, external_id: str(), name: str("Exact name, case-insensitive"), updated_since: date() }, res: "Company", list: true, paginated: true },
   {
@@ -608,7 +631,7 @@ export function openApiDocument() {
     },
     servers: [{ url: `${config.appUrl}/api/v1` }],
     security: [{ bearerAuth: [] }],
-    tags: ["Contacts", "Companies", "Conversations", "Tickets", "Feedback", "Changelog", "Help center", "Status page", "Teammates"].map((name) => ({ name })),
+    tags: ["Contacts", "Events", "Companies", "Conversations", "Tickets", "Feedback", "Changelog", "Help center", "Status page", "Teammates"].map((name) => ({ name })),
     paths,
     webhooks,
     components: {

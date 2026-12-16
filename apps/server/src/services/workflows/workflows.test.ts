@@ -4,6 +4,7 @@ import { localTime } from "./context.js";
 import { stepAt, type Definition } from "./definition.js";
 import { TEMPLATES } from "./templates.js";
 import { catalogIsConsistent, validateDefinition } from "./validate.js";
+import { frequencyKey, urlMatches } from "./engine.js";
 
 describe("conditions", () => {
   it("compares text without caring about case or surrounding spaces", () => {
@@ -127,5 +128,59 @@ describe("definitions", () => {
       const problems = validateDefinition(d).filter((p) => !/fill in “(Team|Board|Tag|Channel|To|Teammate)”/.test(p.message));
       expect(problems, t.id).toEqual([]);
     }
+  });
+});
+
+describe("events and pages", () => {
+  it("matches page URLs by text, exact address or pattern, on the full URL or its path", () => {
+    const url = "https://app.example.com/Billing/plans?from=nav";
+    expect(urlMatches("contains", "/billing", url)).toBe(true);
+    expect(urlMatches("contains", "/pricing", url)).toBe(false);
+    expect(urlMatches("is", "/billing/plans", url)).toBe(true);
+    expect(urlMatches("is", "/billing/plans/", url)).toBe(true);
+    expect(urlMatches("is", "https://app.example.com/billing", url)).toBe(false);
+    expect(urlMatches("pattern", "/billing/*", url)).toBe(true);
+    expect(urlMatches("pattern", "https://app.example.com/*/plans*", url)).toBe(true);
+    expect(urlMatches("pattern", "/docs/*", url)).toBe(false);
+    expect(urlMatches("pattern", "/billing/(plans)", "https://x.test/billing/(plans)")).toBe(true);
+    expect(urlMatches("contains", "", url)).toBe(false);
+  });
+
+  it("turns 'how often per person' into one run per contact and period", () => {
+    const def = (frequency: string): Definition => ({ trigger: { type: "contact.event", config: { event: "x", frequency } }, when: { match: "all", rules: [] }, steps: [] });
+    const mon = new Date("2026-12-14T09:00:00Z");
+    const sun = new Date("2026-12-20T23:00:00Z");
+    const nextMon = new Date("2026-12-21T01:00:00Z");
+    expect(frequencyKey(def("once"), "c1", mon)).toBe("freq:c1");
+    expect(frequencyKey(def("always"), "c1", mon)).toBeUndefined();
+    expect(frequencyKey(def("daily"), "c1", mon)).not.toBe(frequencyKey(def("daily"), "c1", new Date("2026-12-15T09:00:00Z")));
+    expect(frequencyKey(def("weekly"), "c1", mon)).toBe(frequencyKey(def("weekly"), "c1", sun));
+    expect(frequencyKey(def("weekly"), "c1", sun)).not.toBe(frequencyKey(def("weekly"), "c1", nextMon));
+    expect(frequencyKey(def("daily"), null, mon)).toBeUndefined();
+    expect(frequencyKey({ ...def("once"), trigger: { type: "contact.created", config: {} } }, "c1", mon)).toBeUndefined();
+  });
+
+  it("lets steps after 'Start a conversation' use the conversation it starts", () => {
+    const d: Definition = {
+      trigger: { type: "contact.event", config: { event: "export_failed" } },
+      when: { match: "all", rules: [{ field: "event.metadata", op: "is", key: "format", value: "csv" }] },
+      steps: [
+        { id: "a", type: "start_conversation", params: { body: "Need a hand?" } },
+        { id: "b", type: "assign_teammate", params: {} },
+        { id: "c", type: "reply_buttons", params: { body: "Want help?" }, buttons: [{ id: "b1", label: "Yes", steps: [{ id: "d", type: "ai_agent" }] }] },
+      ],
+    };
+    expect(validateDefinition(d)).toEqual([]);
+    const before: Definition = { ...d, steps: [d.steps[1]!, d.steps[0]!] };
+    expect(validateDefinition(before).map((p) => p.message)).toContain("“Assign to a teammate” needs a conversation, which this trigger doesn't have");
+  });
+
+  it("asks for the event name in event conditions", () => {
+    const d: Definition = {
+      trigger: { type: "contact.page_visit", config: { url: "/pricing" } },
+      when: { match: "all", rules: [{ field: "contact.days_since_event", op: "lte", value: 7 }] },
+      steps: [{ id: "a", type: "start_conversation", params: { body: "Hi" } }],
+    };
+    expect(validateDefinition(d).map((p) => p.message)).toEqual(["Conditions: fill in “Event name”"]);
   });
 });

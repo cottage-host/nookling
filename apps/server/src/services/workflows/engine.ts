@@ -5,7 +5,7 @@ import { onConversationUpdated, onMessageCreated } from "../conversations.js";
 import { onEvent, type EventType } from "../webhooks/events.js";
 import { actionMeta } from "./catalog.js";
 import { matches } from "./conditions.js";
-import { loadContext, type Ctx, type Refs } from "./context.js";
+import { loadContext, pageOf, type Ctx, type Refs } from "./context.js";
 import { childLists, definitionSchema, stepAt, walkSteps, type Definition, type Step } from "./definition.js";
 import { formatMinutes, runAction, type RunInfo } from "./actions.js";
 import { onCustomerMessage as aiOnCustomerMessage, teammateReplied as aiTeammateReplied } from "../ai/agent.js";
@@ -56,9 +56,76 @@ function triggerMatches(def: Definition, ctx: Ctx) {
       return pick("statusIds", ctx.post?.statusId);
     case "status.component_status_changed":
       return pick("statuses", ctx.component?.status);
+    case "contact.event": {
+      const wanted = String(cfg.event ?? "").trim().toLowerCase();
+      return Boolean(wanted) && ctx.event?.name.trim().toLowerCase() === wanted;
+    }
+    case "contact.page_visit": {
+      const page = pageOf(ctx);
+      if (!page) return false;
+      const seconds = Math.max(0, Math.round(Number(cfg.seconds) || 0));
+      return page.seconds === seconds && urlMatches(String(cfg.match ?? "contains"), String(cfg.url ?? ""), page.url);
+    }
     default:
       return true;
   }
+}
+
+/**
+ * A page rule against a visited URL, case-insensitive. "Is" and patterns (where * is any text)
+ * compare the whole URL or just its path, so "/pricing" works as well as the full address.
+ */
+export function urlMatches(match: string, wanted: string, url: string) {
+  const w = wanted.trim().toLowerCase();
+  const u = url.trim().toLowerCase();
+  if (!w) return false;
+  if (match !== "is" && match !== "pattern") return u.includes(w);
+  let path = u;
+  try {
+    const parsed = new URL(u);
+    path = parsed.pathname + parsed.search;
+  } catch {
+    /* not a full URL: compare as given */
+  }
+  const trim = (x: string) => (x.length > 1 ? x.replace(/\/$/, "") : x);
+  const candidates = [u, path, path.split("?")[0]!].map(trim);
+  if (match === "is") return candidates.includes(trim(w));
+  const re = new RegExp(`^${w.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+  return candidates.some((c) => re.test(c)) || re.test(u);
+}
+
+/**
+ * Seconds on a page that live "visits a page" workflows wait for (0: as soon as it opens). The
+ * messenger reports those moments, and nothing at all when the list is empty.
+ */
+export async function pageDelays() {
+  const list = await liveWorkflows("contact.page_visit");
+  const out = new Set<number>();
+  for (const w of list) {
+    try {
+      const seconds = Math.round(Number(parseDefinition(w.liveDefinition).trigger.config?.seconds) || 0);
+      if (seconds >= 0 && seconds <= 3600) out.add(seconds);
+    } catch {
+      /* skip a broken definition */
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * "How often per person" for event and page workflows, as a dedupe key: the run table holds one
+ * run per workflow and key, so a second one in the same period doesn't start.
+ */
+export function frequencyKey(def: Definition, contactId: string | null | undefined, now = new Date()): string | undefined {
+  if (def.trigger.type !== "contact.event" && def.trigger.type !== "contact.page_visit") return undefined;
+  if (!contactId) return undefined;
+  const f = String(def.trigger.config?.frequency ?? (def.trigger.type === "contact.event" ? "daily" : "once"));
+  const day = Math.floor(now.getTime() / 86_400_000);
+  if (f === "once") return `freq:${contactId}`;
+  if (f === "daily") return `freq:${contactId}:d${day}`;
+  // Weeks start on Monday (1970-01-01 was a Thursday).
+  if (f === "weekly") return `freq:${contactId}:w${Math.floor((day + 3) / 7)}`;
+  return undefined;
 }
 
 async function liveWorkflows(trigger: string) {
@@ -73,19 +140,19 @@ async function liveWorkflows(trigger: string) {
  * Something happened: start a run of every live workflow for `trigger` whose options and
  * conditions match. Returns the runs started. Never throws (errors are logged).
  */
-export async function fireTrigger(trigger: string, refs: Refs, opts: { skipCustomerFacing?: boolean; dedupeKey?: string } = {}) {
+export async function fireTrigger(trigger: string, refs: Refs, opts: { skipCustomerFacing?: boolean; dedupeKey?: string; vars?: Record<string, unknown> } = {}) {
   return (await fire(trigger, refs, opts)).started;
 }
 
 /** fireTrigger, also saying whether a customer-facing workflow started (the AI agent then stays out). */
-async function fire(trigger: string, refs: Refs, opts: { skipCustomerFacing?: boolean; dedupeKey?: string } = {}): Promise<{ started: string[]; customerFacing: boolean }> {
+async function fire(trigger: string, refs: Refs, opts: { skipCustomerFacing?: boolean; dedupeKey?: string; vars?: Record<string, unknown> } = {}): Promise<{ started: string[]; customerFacing: boolean }> {
   const none = { started: [] as string[], customerFacing: false };
   try {
     const store = chain.getStore();
     if (store && store.depth >= MAX_DEPTH) return none;
     const list = (await liveWorkflows(trigger)).filter((w) => !store?.workflowIds.has(w.id));
     if (!list.length) return none;
-    const ctx = await loadContext(refs);
+    const ctx = await loadContext(refs, opts.vars ?? {});
     if (ctx.conversation?.spam) return none;
     let customerFacingTaken = Boolean(opts.skipCustomerFacing);
     let customerFacing = false;
@@ -101,7 +168,7 @@ async function fire(trigger: string, refs: Refs, opts: { skipCustomerFacing?: bo
       if (facing && customerFacingTaken) continue;
       if (!triggerMatches(def, ctx) || !(await matches(ctx, def.when))) continue;
       if (facing) customerFacingTaken = customerFacing = true;
-      const run = await startRun(w, def, refs, {}, { dedupeKey: opts.dedupeKey });
+      const run = await startRun(w, def, { ...refs }, { ...(opts.vars ?? {}) }, { dedupeKey: opts.dedupeKey ?? frequencyKey(def, ctx.contact?.id) });
       if (run) started.push(run);
     }
     return { started, customerFacing };
@@ -179,6 +246,8 @@ async function execute(run: Run, workflow?: Workflow, resume?: { reply?: string 
         vars,
         log: log.slice(-MAX_LOG),
         subject: refs as Record<string, string | null>,
+        // A step can start a conversation; replies to it then reach this run.
+        conversationId: refs.conversationId ?? null,
         ...patch,
       })
       .where(eq(schema.workflowRuns.id, run.id));
@@ -310,6 +379,15 @@ async function execute(run: Run, workflow?: Workflow, resume?: { reply?: string 
         // Steps can create objects later steps use (e.g. a feedback post from a conversation).
         Object.assign(refs, ctx.refs);
         log.push(logEntry(step, result.ok !== false, result.note));
+        if (result.stop) {
+          return save({
+            status: "completed",
+            finishedAt: new Date(),
+            cursor: null,
+            waitingFor: null,
+            resumeAt: null,
+          });
+        }
 
         if (result.wait?.kind === "time") {
           return save({

@@ -15,6 +15,7 @@ import { TrackerLinksPanel, TrackersPanel } from "./trackers";
 import { IssueLinks } from "../integrations/issues/IssueLinks";
 import { ContactCompanies } from "../companies/ContactCompanies";
 import { CopilotPanel } from "./ai";
+import { RecentEvents } from "../contacts/ContactEvents";
 
 /** Best-effort "Chrome 131 on macOS" from a user agent string. */
 export function describeUserAgent(ua: string | null | undefined) {
@@ -209,6 +210,8 @@ export function ContactPanel({ d, tab = "details", onTab }: { d: ConversationDet
           <Attributes attributes={ct.attributes} onSave={(attributes) => save({ attributes })} />
         </div>
       </DetailSection>
+
+      <RecentEvents contactId={ct.id} />
 
       <DetailSection id="inbox:recent" title={`Recent conversations${d.otherConversations.length ? ` (${d.otherConversations.length})` : ""}`} icon={<MessagesSquare />}>
         {d.otherConversations.length ? (

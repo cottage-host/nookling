@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 
 /* Types mirror apps/server/src/services/workflows (catalog.ts, definition.ts) and routes/workflows.ts. */
 
-export type Obj = "conversation" | "contact" | "message" | "post" | "comment" | "entry" | "incident" | "component";
+export type Obj = "conversation" | "contact" | "message" | "post" | "comment" | "entry" | "incident" | "component" | "event" | "page";
 export type Source = "users" | "teams" | "tags" | "ticketTypes" | "boards" | "postStatuses" | "components" | "workflows" | "slackChannels";
 export type Option = { value: string; label: string };
 
@@ -37,6 +37,8 @@ export type FieldMeta = {
   options?: Option[];
   source?: Source;
   hint?: string;
+  /** The rule names something first (an attribute, an event). */
+  keyed?: { label: string; placeholder: string };
 };
 export type ActionMeta = {
   type: string;
@@ -47,6 +49,10 @@ export type ActionMeta = {
   params: ParamMeta[];
   customerFacing?: boolean;
   structure?: "branches" | "buttons";
+  /** Objects the step creates for the steps after it (Start a conversation). */
+  provides?: Obj[];
+  /** Not offered in the step menu (e.g. AI is off). */
+  hidden?: boolean;
 };
 export type OpMeta = { value: string; label: string; noValue?: boolean };
 export type SourceOption = Option & {
@@ -189,6 +195,30 @@ export const fieldOf = (c: Catalog | undefined, key: string) => c?.fields.find((
 
 /** Objects a run of this trigger has, so pickers only offer what will work. */
 export const providedBy = (c: Catalog | undefined, triggerType: string) => new Set<Obj>(triggerOf(c, triggerType)?.provides ?? []);
+
+/**
+ * What each step can use: the trigger's objects plus anything an earlier step created (a
+ * conversation from "Start a conversation"). `step` is what a step sees; `end` is what a step
+ * added at the end of a list (keyed like the canvas: "root", "<stepId>:branch:<id>", …) would.
+ */
+export type Availability = { step: Map<string, Set<Obj>>; end: Map<string, Set<Obj>> };
+export function availability(c: Catalog | undefined, steps: Step[], base: Set<Obj>): Availability {
+  const out: Availability = { step: new Map(), end: new Map() };
+  const walk = (list: Step[], key: string, from: Set<Obj>) => {
+    let have = from;
+    for (const s of list) {
+      out.step.set(s.id, have);
+      const adds = actionOf(c, s.type)?.provides;
+      if (adds?.length) have = new Set([...have, ...adds]);
+      for (const b of s.branches ?? []) walk(b.steps, `${s.id}:branch:${b.id}`, have);
+      for (const b of s.buttons ?? []) walk(b.steps, `${s.id}:button:${b.id}`, have);
+      if (s.otherwise) walk(s.otherwise, `${s.id}:otherwise:x`, have);
+    }
+    out.end.set(key, have);
+  };
+  walk(steps, "root", base);
+  return out;
+}
 
 export function formatMinutes(m: number) {
   if (!m) return "0 minutes";

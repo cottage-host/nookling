@@ -28,6 +28,7 @@ import { LinearSettings } from "../integrations/linear/LinearSettings";
 import { DomainsSettings } from "../domains/DomainsSettings";
 import { AiSettingsPage } from "../ai/AiSettingsPage";
 import { AiAgentPage } from "../ai/AiAgentPage";
+import { useAiStatus } from "../ai/api";
 import { BackgroundFields, readBackdrop, type BackdropSettings } from "./MessengerBackground";
 import { LAUNCHER_ICONS, LAUNCHER_ICON_LABELS, launcherIconSvg, type LauncherIcon } from "../../../../widget/src/shared/launcher-icons";
 
@@ -88,6 +89,8 @@ function SaveButton({ onSave, loading, label = "Save" }: { onSave: () => void; l
 }
 
 function SettingsNav() {
+  // Ollie's page shows once AI and the agent are switched on in Settings → AI.
+  const ai = useAiStatus();
   return (
     <SubNav title="Settings">
       <SubNavGroup label="Workspace">
@@ -106,7 +109,7 @@ function SettingsNav() {
       </SubNavGroup>
       <SubNavGroup label="AI">
         <SubNavItem to="ai" icon={<Sparkles />} label="AI" end />
-        <SubNavItem to="ai-agent" icon={<Bot />} label="Ollie AI agent" />
+        {ai.data?.agentSwitchedOn && <SubNavItem to="ai-agent" icon={<Bot />} label="Ollie AI agent" />}
       </SubNavGroup>
       <SubNavGroup label="Data">
         <SubNavItem to="import-export" icon={<ArrowDownUp />} label="Import & export" />

@@ -38,6 +38,8 @@ aiRoutes.get("/status", async (c) => {
       summarize: connected && ai.features.summarize,
       copilot: connected && ai.features.copilot,
     },
+    /** AI and the AI agent feature are switched on (it may still be getting set up): show its settings. */
+    agentSwitchedOn: ai.enabled && ai.features.agent,
     prompts: ai.prompts.map((p) => ({ id: p.id, title: p.title })),
     agent: { name: ai.agent.name, avatarUrl: ai.agent.avatarUrl },
   });

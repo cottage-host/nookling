@@ -5,6 +5,7 @@ import { db, schema } from "../db/index.js";
 import { type AppEnv, type Contact, requireUser } from "../lib/auth.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { contactDisplayName, mergeContacts } from "../services/contacts.js";
+import { eventDTO, eventSummary, listEvents } from "../services/events.js";
 
 /** Team-facing contact directory (people and leads). */
 export const contactsRoutes = new Hono<AppEnv>();
@@ -75,6 +76,15 @@ async function getContact(id: string) {
   if (!ct) throw notFound("Contact not found");
   return ct;
 }
+
+/** GET /api/contacts/:id/events: per-name totals and the latest events (`?before=` pages back). */
+contactsRoutes.get("/:id/events", async (c) => {
+  const ct = await getContact(c.req.param("id"));
+  const beforeRaw = c.req.query("before");
+  const before = beforeRaw && !Number.isNaN(Date.parse(beforeRaw)) ? new Date(beforeRaw) : undefined;
+  const [summary, recent] = await Promise.all([before ? Promise.resolve(null) : eventSummary(ct.id), listEvents(ct.id, { limit: 30, before })]);
+  return c.json({ summary, events: recent.map(eventDTO), hasMore: recent.length === 30 });
+});
 
 contactsRoutes.get("/:id", async (c) => {
   const ct = await getContact(c.req.param("id"));

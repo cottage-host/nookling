@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { fireTrigger } from "../services/workflows/engine.js";
+import { fireTrigger, pageDelays } from "../services/workflows/engine.js";
+import { EventError, allowMessengerEvent, cleanMetadata, cleanName, pageVisit, recordEvent } from "../services/events.js";
 import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "../db/index.js";
 import { type AppEnv, type Contact, contactIdFromPortalIdentity, contactIdFromToken, contactToken, meContact, publicUser, requireContact, requireUser } from "../lib/auth.js";
@@ -237,7 +238,7 @@ widget.post("/boot", async (c) => {
     }
   }
 
-  const [pub, team, unread, types, ticketCount] = await Promise.all([
+  const [pub, team, unread, types, ticketCount, delays] = await Promise.all([
     publicSettings(),
     teamPreview(),
     unreadByConversation(contact.id),
@@ -246,6 +247,7 @@ widget.post("/boot", async (c) => {
       .select({ n: sql<number>`count(*)::int` })
       .from(schema.conversations)
       .where(and(eq(schema.conversations.contactId, contact.id), eq(schema.conversations.ticketCategory, "customer"))),
+    pageDelays(),
   ]);
   return c.json({
     token: contactToken(contact.id),
@@ -255,6 +257,8 @@ widget.post("/boot", async (c) => {
     online: team.online,
     unreadCount: [...unread.values()].reduce((a, b) => a + b, 0),
     tickets: messengerTickets(pub, types, ticketCount[0].n),
+    /** Seconds on a page that "visits a page" workflows wait for; the messenger reports each. */
+    pageDelays: delays,
   });
 });
 
@@ -322,6 +326,34 @@ widget.use("/tickets", requireContact);
 widget.use("/tickets/*", requireContact);
 
 widget.get("/me", (c) => c.json({ contact: meContact(c.get("contact")!) }));
+
+/* ───────────── events and pages ───────────── */
+
+widget.use("/events", requireContact);
+widget.use("/page", requireContact);
+
+/** POST /api/widget/events: `Nookling("trackEvent", name, metadata)` on the host page. */
+widget.post("/events", async (c) => {
+  const contact = c.get("contact")!;
+  const input = z.object({ name: z.unknown(), metadata: z.unknown().optional(), url: z.string().max(2000).nullish() }).parse(await c.req.json());
+  if (!allowMessengerEvent(contact.id)) throw new HTTPException(429, { message: "Too many events. Slow down and try again." });
+  try {
+    const event = await recordEvent({ contactId: contact.id, name: cleanName(input.name), metadata: cleanMetadata(input.metadata), url: input.url ?? null, source: "messenger" });
+    return c.json({ ok: true, id: event.id });
+  } catch (err) {
+    if (err instanceof EventError) throw badRequest(err.message);
+    throw err;
+  }
+});
+
+/** POST /api/widget/page: the visitor opened a page (seconds 0) or kept it in view that long. */
+widget.post("/page", async (c) => {
+  const contact = c.get("contact")!;
+  const input = z.object({ url: z.string().min(1).max(2000), seconds: z.number().int().min(0).max(3600).default(0) }).parse(await c.req.json());
+  if (!allowMessengerEvent(contact.id)) return c.json({ ok: false });
+  void pageVisit(contact.id, input.url, input.seconds);
+  return c.json({ ok: true });
+});
 
 /**
  * Email capture ("Get notified by email") and name updates.

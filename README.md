@@ -75,6 +75,18 @@ Copy the snippet from **Settings → Messenger** in the admin. It looks like thi
 
 `user_hash` is `HMAC-SHA256(identity secret, user_id)` as hex, computed on your server. To require it, turn on **Require verification**.
 
+### Events and page visits
+
+Send what people do in your app as events. They show on the contact, and workflows can start from them ("When a customer triggers an event") or test them in conditions:
+
+```js
+Nookling("trackEvent", "export_failed", { format: "csv", error_code: "E42" });
+```
+
+From your backend, `POST /api/v1/events` with `name`, `metadata`, and `external_id`, `email` or `contact_id`. Metadata is up to 20 flat keys.
+
+"When a customer visits a page" workflows start when someone opens a matching URL, optionally after some seconds on it. The messenger reports pages only while such a workflow is live. Both triggers can use **Start a conversation** to message the person first, as Ollie, a teammate or the workspace. Each has a cap on how often one person gets it.
+
 ### Email
 
 - **System email:** set `SMTP_*`. Nookling uses it for sign-in links, invites and staff notifications, and for replies from teams without their own server.

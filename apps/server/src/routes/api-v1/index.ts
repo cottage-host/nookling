@@ -8,6 +8,7 @@ import { ApiError, codeFor, type ApiEnv } from "./helpers.js";
 import { inboxApi } from "./inbox.js";
 import { contentApi } from "./content.js";
 import { companiesApi } from "./companies.js";
+import { eventsApi } from "./events.js";
 import { openApiDocument } from "./openapi.js";
 import "../../services/webhooks/hooks.js";
 
@@ -76,4 +77,5 @@ apiV1.use("*", apiKeyAuth);
 apiV1.route("/", inboxApi);
 apiV1.route("/", contentApi);
 apiV1.route("/", companiesApi);
+apiV1.route("/", eventsApi);
 apiV1.all("*", (c) => c.json({ error: { code: "not_found", message: `No endpoint ${c.req.method} ${c.req.path}` } }, 404));

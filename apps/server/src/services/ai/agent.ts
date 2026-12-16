@@ -58,6 +58,23 @@ export async function takeOver(conversationId: string) {
   return { ok: true, note: "The AI agent took over" };
 }
 
+/**
+ * A workflow started this conversation with a message from the agent: the agent answers the
+ * customer's reply. False (and nothing changes) when the agent can't answer here.
+ */
+export async function adopt(conversationId: string) {
+  const conv = await db.query.conversations.findFirst({ where: eq(schema.conversations.id, conversationId) });
+  if (!conv || !(await eligible(conv))) return false;
+  await start(conv.id);
+  return true;
+}
+
+/** Whether the agent could answer in a new messenger conversation (it's on and set up). */
+export async function agentAvailable() {
+  const s = await aiSettings();
+  return s.agent.enabled && s.agent.channels.chat && (await aiReady("agent"));
+}
+
 async function start(conversationId: string) {
   const [updated] = await db.update(schema.conversations).set({ aiState: "active" }).where(eq(schema.conversations.id, conversationId)).returning();
   if (updated) broadcast(updated);

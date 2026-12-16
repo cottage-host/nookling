@@ -523,8 +523,11 @@ function ArticleEditor() {
             <Field label="Description" hint="Shown in search results and lists.">
               <Textarea rows={3} value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="One line about what this answers" />
             </Field>
-            {ai.data?.connected && (
-              <Toggle label="Let AI use this article" description="Ollie and Copilot answer from it once it's published." checked={draft.aiEnabled} onChange={(v) => set({ aiEnabled: v })} />
+            {(ai.data?.features.agent || ai.data?.features.copilot) && (
+              <Toggle
+                label="Let AI use this article"
+                description={`${ai.data.features.agent && ai.data.features.copilot ? `${ai.data.agent.name} and Copilot answer` : ai.data.features.agent ? `${ai.data.agent.name} answers` : "Copilot answers"} from it once it's published.`}
+                checked={draft.aiEnabled} onChange={(v) => set({ aiEnabled: v })} />
             )}
           </div>
         </DetailSection>

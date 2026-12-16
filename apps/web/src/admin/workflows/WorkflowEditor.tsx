@@ -31,7 +31,7 @@ import { Button, IconButton, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Me
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { useBreakpoint } from "@/lib/media";
-import { actionOf, newId, providedBy, triggerOf, useCatalog, type ActionMeta, type Catalog, type Definition, type Obj, type Problem, type Step, type WorkflowDetail } from "./api";
+import { actionOf, availability, newId, providedBy, triggerOf, type Availability, useCatalog, type ActionMeta, type Catalog, type Definition, type Obj, type Problem, type Step, type WorkflowDetail } from "./api";
 import { ParamField, RuleGroupEditor, TextWithData, formatMinutes, groupText, labelFor, useSourceOptions } from "./fields";
 import { RunsPanel } from "./RunsPanel";
 import { StateBadge } from "./WorkflowsList";
@@ -199,6 +199,7 @@ function useStepSummary(step: Step, catalog: Catalog): string | null {
     return v ? (labelFor(opts, v) ?? "(removed)") : empty;
   };
   switch (step.type) {
+    case "start_conversation":
     case "send_message":
     case "add_note":
     case "collect_reply":
@@ -256,6 +257,8 @@ function useStepSummary(step: Step, catalog: Catalog): string | null {
 type CanvasCtx = {
   catalog: Catalog;
   provides: Set<Obj>;
+  /** What each place in the tree can use (later steps also get what earlier ones created). */
+  at: Availability;
   selected: string | null;
   select: (id: string) => void;
   problems: Map<string, Problem[]>;
@@ -267,11 +270,12 @@ function Connector({ short }: { short?: boolean }) {
   return <div aria-hidden className={cx("mx-auto w-px bg-line-2", short ? "h-3" : "h-5")} />;
 }
 
-function AddStepButton({ ctx, listKey, index, atEnd, label = "Add step" }: { ctx: CanvasCtx; listKey: ListKey; index: number; atEnd: boolean; label?: string }) {
+function AddStepButton({ ctx, listKey, index, atEnd, before, label = "Add step" }: { ctx: CanvasCtx; listKey: ListKey; index: number; atEnd: boolean; before?: Step; label?: string }) {
   if (ctx.readOnly) return null;
+  const provides = (before ? ctx.at.step.get(before.id) : ctx.at.end.get(listKey)) ?? ctx.provides;
   return (
     <div className="flex justify-center">
-      <StepMenu catalog={ctx.catalog} provides={ctx.provides} allowStructure={atEnd} onPick={(meta) => ctx.insert(listKey, index, newStep(meta))}>
+      <StepMenu catalog={ctx.catalog} provides={provides} allowStructure={atEnd} onPick={(meta) => ctx.insert(listKey, index, newStep(meta))}>
         {(toggle) => (
           <button
             type="button"
@@ -301,7 +305,7 @@ function StepMenu({
   onPick: (m: ActionMeta) => void;
   children: (toggle: () => void) => ReactNode;
 }) {
-  const usable = catalog.actions.filter((a) => a.needs.every((o) => provides.has(o)) && (allowStructure || !a.structure));
+  const usable = catalog.actions.filter((a) => !a.hidden && a.needs.every((o) => provides.has(o)) && (allowStructure || !a.structure));
   const groups = [...new Set(usable.map((a) => a.group))];
   return (
     <Menu panelClassName="max-h-[min(28rem,70vh)] w-72 overflow-y-auto" trigger={children}>
@@ -442,7 +446,7 @@ function StepList({ steps, listKey, ctx }: { steps: Step[]; listKey: ListKey; ct
         return (
           <Fragment key={s.id}>
             <Connector short />
-            <AddStepButton ctx={ctx} listKey={listKey} index={i} atEnd={false} label="Insert a step here" />
+            <AddStepButton ctx={ctx} listKey={listKey} index={i} atEnd={false} before={s} label="Insert a step here" />
             <Connector short />
             <StepCard step={s} ctx={ctx} />
             {structural && <PathColumns step={s} ctx={ctx} />}
@@ -460,10 +464,26 @@ function StepList({ steps, listKey, ctx }: { steps: Step[]; listKey: ListKey; ct
   );
 }
 
+/** The trigger's own options, in a line: which event, which page, how often. */
+function triggerDetail(def: Definition, catalog: Catalog): string | null {
+  const cfg = def.trigger.config ?? {};
+  const often = labelFor(triggerOf(catalog, def.trigger.type)?.config?.find((p) => p.key === "frequency")?.options ?? [], cfg.frequency);
+  const tail = often && cfg.frequency !== "always" ? ` · ${often.toLowerCase()}` : "";
+  if (def.trigger.type === "contact.event") return `${String(cfg.event ?? "").trim() || "Name the event"}${tail}`;
+  if (def.trigger.type === "contact.page_visit") {
+    const url = String(cfg.url ?? "").trim();
+    const how = cfg.match === "is" ? "is" : cfg.match === "pattern" ? "matches" : "contains";
+    const secs = Number(cfg.seconds) || 0;
+    return `${url ? `URL ${how} ${url}` : "Choose a page"}${secs ? `, after ${secs}s` : ""}${tail}`;
+  }
+  return null;
+}
+
 function TriggerCard({ def, ctx }: { def: Definition; ctx: CanvasCtx }) {
   const t = triggerOf(ctx.catalog, def.trigger.type);
   const cond = groupText(def.when, ctx.catalog);
   const problems = ctx.problems.get("trigger");
+  const detail = triggerDetail(def, ctx.catalog);
   return (
     <button
       type="button"
@@ -479,6 +499,7 @@ function TriggerCard({ def, ctx }: { def: Definition; ctx: CanvasCtx }) {
       <span className="min-w-0 flex-1">
         <span className="block text-[11px] font-medium tracking-wide text-muted uppercase">Trigger</span>
         <span className="block text-[13.5px] font-medium text-ink">{t?.label ?? "Choose a trigger"}</span>
+        {detail && <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">{detail}</span>}
         <span className="mt-1 block text-[12.5px] leading-snug text-muted">{cond ? `Only when ${cond}` : "Every time"}</span>
       </span>
       {problems && <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" />}
@@ -827,6 +848,7 @@ export function WorkflowEditor() {
 
   const catalog = catalogQ.data;
   const provides = useMemo(() => providedBy(catalog, def?.trigger.type ?? ""), [catalog, def?.trigger.type]);
+  const at = useMemo(() => availability(catalog, def?.steps ?? [], provides), [catalog, def?.steps, provides]);
   const detail = q.data;
   const problems = useMemo(() => {
     const m = new Map<string, Problem[]>();
@@ -853,6 +875,7 @@ export function WorkflowEditor() {
   const ctx: CanvasCtx = {
     catalog,
     provides,
+    at,
     selected,
     select: setSelected,
     problems,
@@ -888,7 +911,7 @@ export function WorkflowEditor() {
         {selected === "trigger" || !selStep ? (
           <TriggerInspector def={def} setDef={setDef} catalog={catalog} provides={provides} status={status} />
         ) : (
-          <StepInspector step={selStep} update={updateStep} catalog={catalog} provides={provides} />
+          <StepInspector step={selStep} update={updateStep} catalog={catalog} provides={at.step.get(selStep.id) ?? provides} />
         )}
       </fieldset>
       {selStep && !readOnly && (

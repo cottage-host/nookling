@@ -1,8 +1,9 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../../db/index.js";
 import { config } from "../../config.js";
 import { publicUrl } from "../../lib/domains.js";
 import { getSetting } from "../../lib/settings.js";
+import { onlineAgentIds } from "../../lib/realtime.js";
 import { OPEN_STATUSES } from "../status/core.js";
 import { overallOf } from "../status/summary.js";
 import { postUrl } from "../feedback/notify.js";
@@ -13,7 +14,7 @@ import type { Obj } from "./catalog.js";
  * stretch of steps, so conditions see the conversation as it is now, not as it was when the
  * run started (a wait of a day changes a lot).
  */
-export type Refs = Partial<Record<"conversationId" | "contactId" | "messageId" | "postId" | "commentId" | "entryId" | "incidentId" | "componentId" | "previousStatus", string | null>>;
+export type Refs = Partial<Record<"conversationId" | "contactId" | "messageId" | "postId" | "commentId" | "entryId" | "incidentId" | "componentId" | "eventId" | "previousStatus", string | null>>;
 
 type Row<T extends keyof typeof schema> = (typeof schema)[T] extends {
   $inferSelect: infer R;
@@ -35,6 +36,8 @@ export type Ctx = {
   incident?: Row<"incidents">;
   incidentComponentIds?: string[];
   component?: Row<"statusComponents">;
+  /** The custom event that started the run. */
+  event?: Row<"contactEvents">;
   vars: Record<string, unknown>;
   workspace: { name: string; timezone: string };
   /** Computed once per load, only when a rule or placeholder asks. */
@@ -50,7 +53,7 @@ export async function loadContext(refs: Refs, vars: Record<string, unknown> = {}
     workspace: { name: ws.name, timezone: ws.timezone || "UTC" },
     now: new Date(),
   };
-  const [conversation, message, post, comment, entry, incident, component] = await Promise.all([
+  const [conversation, message, post, comment, entry, incident, component, event] = await Promise.all([
     refs.conversationId
       ? db.query.conversations.findFirst({
           where: eq(schema.conversations.id, refs.conversationId),
@@ -82,6 +85,7 @@ export async function loadContext(refs: Refs, vars: Record<string, unknown> = {}
           where: eq(schema.statusComponents.id, refs.componentId),
         })
       : undefined,
+    refs.eventId ? db.query.contactEvents.findFirst({ where: eq(schema.contactEvents.id, refs.eventId) }) : undefined,
   ]);
   Object.assign(ctx, {
     conversation,
@@ -91,6 +95,7 @@ export async function loadContext(refs: Refs, vars: Record<string, unknown> = {}
     entry,
     incident,
     component,
+    event,
   });
   const contactId = refs.contactId ?? conversation?.contactId ?? null;
   if (contactId) {
@@ -140,7 +145,27 @@ export const has = (ctx: Ctx, o: Obj) =>
               ? !!ctx.entry
               : o === "incident"
                 ? !!ctx.incident
-                : !!ctx.component;
+                : o === "event"
+                  ? !!ctx.event
+                  : o === "page"
+                    ? !!pageOf(ctx)
+                    : !!ctx.component;
+
+/** The page a "visits a page" run is about (kept in the run's vars). */
+export const pageOf = (ctx: Ctx) => {
+  const p = ctx.vars.page as { url?: unknown; seconds?: unknown } | undefined;
+  return p && typeof p.url === "string" ? { url: p.url, seconds: Number(p.seconds) || 0 } : null;
+};
+
+/** How often, and how recently, the contact did an event (by name, any case). */
+async function eventStats(contactId: string, name: string) {
+  const E = schema.contactEvents;
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int`, last: sql<string | null>`max(${E.createdAt})` })
+    .from(E)
+    .where(and(eq(E.contactId, contactId), sql`lower(${E.name}) = ${name.trim().toLowerCase()}`));
+  return { count: Number(row?.n ?? 0), last: row?.last ? new Date(row.last) : null };
+}
 
 async function statusPage(ctx: Ctx) {
   if (!ctx.statusPage) {
@@ -232,6 +257,38 @@ export async function fieldValue(ctx: Ctx, key: string, attrKey?: string): Promi
       if (!ct || !attrKey) return undefined;
       const v = ct.attributes?.[attrKey];
       return v == null ? null : typeof v === "object" ? JSON.stringify(v) : String(v);
+    }
+    case "contact.event_count":
+      if (!ct) return undefined;
+      return attrKey?.trim() ? (await eventStats(ct.id, attrKey)).count : null;
+    case "contact.days_since_event": {
+      if (!ct) return undefined;
+      const last = attrKey?.trim() ? (await eventStats(ct.id, attrKey)).last : null;
+      return last ? Math.floor((ctx.now.getTime() - last.getTime()) / 86_400_000) : null;
+    }
+    case "contact.open_conversations": {
+      if (!ct) return undefined;
+      const C = schema.conversations;
+      const [row] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(C)
+        .where(and(eq(C.contactId, ct.id), eq(C.status, "open"), eq(C.spam, false), sql`${C.ticketCategory} is distinct from 'back_office'`, sql`${C.ticketCategory} is distinct from 'tracker'`));
+      return Number(row?.n ?? 0);
+    }
+    case "event.name":
+      return ctx.event?.name;
+    case "event.metadata": {
+      if (!ctx.event || !attrKey) return ctx.event ? null : undefined;
+      const v = ctx.event.metadata?.[attrKey.trim()];
+      return v == null ? null : typeof v === "object" ? JSON.stringify(v) : String(v);
+    }
+    case "page.url":
+      return pageOf(ctx)?.url;
+    case "team.online": {
+      const online = new Set(onlineAgentIds());
+      if (!online.size) return false;
+      const users = await db.select({ id: schema.users.id, away: schema.users.away }).from(schema.users);
+      return users.some((u) => online.has(u.id) && !u.away);
     }
     case "company.name":
       return ct ? (ctx.company?.name ?? null) : undefined;
@@ -405,4 +462,6 @@ const KNOWN_KEYS = new Set([
   "component.status",
   "status.url",
   "workspace.name",
+  "event.name",
+  "page.url",
 ]);

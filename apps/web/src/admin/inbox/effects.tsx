@@ -47,6 +47,7 @@ export function InboxEffects() {
   useRealtime((e) => {
     if (!userId) return;
     if (e.type === "message.created" || e.type === "conversation.updated" || e.type === "conversation.read") refreshCounts();
+    if (e.type === "contact.event" && typeof e.contactId === "string") void qc.invalidateQueries({ queryKey: ["contacts", "events", e.contactId] });
 
     if (e.type === "message.created") {
       const msg = e.message as Message;

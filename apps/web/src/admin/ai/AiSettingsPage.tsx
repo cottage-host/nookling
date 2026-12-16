@@ -173,9 +173,11 @@ export function AiSettingsPage() {
             onChange={(v) => set({ features: { ...draft.features, copilot: v } })}
           />
         </div>
-        <Link to="/admin/settings/ai-agent" className="inline-block text-[13px] text-pine hover:underline">
-          Set up Ollie →
-        </Link>
+        {draft.features.agent && (
+          <Link to="/admin/settings/ai-agent" className="inline-block text-[13px] text-pine hover:underline">
+            Set up Ollie →
+          </Link>
+        )}
       </SettingsSection>
 
       <SettingsSection title="Instructions" description="Added to every AI request, for the agent and the team's tools alike. Use it for things like your product's name, spelling or tone.">

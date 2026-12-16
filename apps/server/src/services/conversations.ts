@@ -100,7 +100,10 @@ export async function resolveAuthors(msgs: (Pick<Message, "authorType" | "author
     contactIds.length ? db.select().from(schema.contacts).where(inArray(schema.contacts.id, contactIds)) : [],
   ]);
   const aiAgent = msgs.some((m) => (m as Partial<Message>).ai) ? (await getSetting("ai")).agent : null;
+  // Workflow messages speak as the workspace, as their steps say.
+  const ws = msgs.some((m) => m.authorType === "bot" && !m.ai) ? await getSetting("workspace") : null;
   return {
+    workspace: ws ? { name: ws.name || "Bot", avatarUrl: ws.logoUrl || null } : null,
     users: new Map(users.map((u) => [u.id, u])),
     contacts: new Map(contacts.map((c) => [c.id, c])),
     aiAgent: aiAgent ? { name: aiAgent.name || "AI agent", avatarUrl: aiAgent.avatarUrl ?? null } : null,
@@ -118,7 +121,12 @@ export function toMessageDTO(m: Message, authors: Awaited<ReturnType<typeof reso
   } else if (m.ai) {
     author = { type: "bot", id: "ai-agent", name: authors.aiAgent?.name ?? "AI agent", avatarUrl: authors.aiAgent?.avatarUrl ?? null, ai: true };
   } else {
-    author = { type: m.authorType, id: null, name: m.authorType === "bot" ? "Bot" : m.authorType === "agent" ? "Team member" : m.authorType === "contact" ? "Customer" : "System", avatarUrl: null };
+    author = {
+      type: m.authorType,
+      id: null,
+      name: m.authorType === "bot" ? (authors.workspace?.name ?? "Bot") : m.authorType === "agent" ? "Team member" : m.authorType === "contact" ? "Customer" : "System",
+      avatarUrl: m.authorType === "bot" ? (authors.workspace?.avatarUrl ?? null) : null,
+    };
   }
   return {
     id: m.id,

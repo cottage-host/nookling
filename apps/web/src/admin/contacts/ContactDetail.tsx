@@ -11,6 +11,7 @@ import {
 import { Attributes, EditableText, describeUserAgent } from "../inbox/ContactPanel";
 import { ContactsNav } from "./ContactsNav";
 import { ContactCompanies } from "../companies/ContactCompanies";
+import { ContactEvents } from "./ContactEvents";
 import type { ContactFull, Person, Status, Channel } from "../inbox/types";
 
 type Detail = {
@@ -144,6 +145,8 @@ export function ContactDetail() {
                 </List>
               )}
             </Card>
+
+            <ContactEvents contactId={ct.id} name={ct.displayName} />
 
             <Card title={<>Feedback posts <span className="font-normal text-muted">{feedback.posts.length}</span></>} padded={false}>
               {feedback.posts.length === 0 ? (

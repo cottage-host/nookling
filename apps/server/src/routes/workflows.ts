@@ -12,6 +12,7 @@ import { definitionSchema, emptyGroup, walkSteps, type Definition, type Step } f
 import { isCustomerFacing, parseDefinition, stopRuns } from "../services/workflows/engine.js";
 import { buildTemplate, templateList } from "../services/workflows/templates.js";
 import { validateDefinition } from "../services/workflows/validate.js";
+import { aiSettings } from "../services/ai/client.js";
 
 /**
  * Workflows (automation), as in Intercom. Everyone on the team can look; admins build.
@@ -127,6 +128,23 @@ workflowsRoutes.get("/", async (c) => {
   });
 });
 
+/**
+ * The steps with AI left out, for workspaces that haven't turned on AI and the AI agent: no
+ * "Let Ollie answer" in the step menu (steps already in a workflow still show) and no Ollie as a
+ * sender.
+ */
+function withoutAi() {
+  return ACTIONS.map((a) => {
+    if (a.type === "ai_agent") return { ...a, hidden: true };
+    if (a.type !== "start_conversation") return a;
+    return {
+      ...a,
+      description: "Message the person in the messenger first, as your workspace or a teammate. Later steps (buttons, assign) carry on in the new conversation.",
+      params: a.params.map((p) => (p.key === "from" ? { ...p, options: p.options?.filter((o) => o.value !== "ai") } : p)),
+    };
+  });
+}
+
 workflowsRoutes.get("/catalog", async (c) => {
   const [users, teams, tags, ticketTypes, boards, postStatuses, components, reusable, slack] = await Promise.all([
     db.select().from(schema.users).orderBy(asc(schema.users.name)),
@@ -174,11 +192,12 @@ workflowsRoutes.get("/catalog", async (c) => {
     db.select({ id: W.id, name: W.name, status: W.status }).from(W).where(eq(W.trigger, "reusable")).orderBy(asc(W.name)),
     getInstall(),
   ]);
+  const ai = await aiSettings();
   return c.json({
     triggerGroups: TRIGGER_GROUPS,
     triggers: TRIGGERS,
     fields: FIELDS,
-    actions: ACTIONS,
+    actions: ai.enabled && ai.features.agent ? ACTIONS : withoutAi(),
     ops: OPS,
     placeholders: PLACEHOLDERS,
     slackConnected: isConnected(slack),

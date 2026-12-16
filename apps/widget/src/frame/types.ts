@@ -39,6 +39,8 @@ export type BootResponse = {
   online: boolean;
   unreadCount: number;
   tickets?: { enabled: boolean; count: number; types: TicketTypePublic[] };
+  /** Seconds on a page that workflows wait for (0: on opening it). Empty: report no pages. */
+  pageDelays?: number[];
 };
 
 export type TicketState = "submitted" | "in_progress" | "waiting_on_customer" | "resolved";

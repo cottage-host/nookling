@@ -69,6 +69,28 @@ export const contacts = pgTable(
   (t) => [index("contacts_email_idx").on(t.email)],
 );
 
+/**
+ * Custom events a contact did, sent from the messenger (`Nookling("trackEvent", …)`) or the API,
+ * like Intercom's events. They show on the contact and workflows can start from them.
+ */
+export const contactEvents = pgTable(
+  "contact_events",
+  {
+    id: id(),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    /** As sent, e.g. "export_failed". Matched without regard to case. */
+    name: text("name").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    /** The page it happened on (messenger events). */
+    url: text("url"),
+    source: text("source", { enum: ["messenger", "api"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("contact_events_contact_idx").on(t.contactId, t.createdAt), index("contact_events_name_idx").on(t.contactId, t.name, t.createdAt)],
+);
+
 /** Companies (accounts) that contacts belong to, as in Intercom. Set by the messenger, the API, CSV or the team. */
 export const companies = pgTable(
   "companies",
