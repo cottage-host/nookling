@@ -120,14 +120,48 @@ async function completeClaude(c: Connection, req: Request): Promise<Reply> {
 
 type ChatResponse = { choices?: { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string }[]; error?: { message?: string } };
 
+type TokenParam = "max_tokens" | "max_completion_tokens";
+
+/**
+ * Which output-limit parameter a server takes. OpenAI has replaced `max_tokens` with
+ * `max_completion_tokens` and its newer models refuse the old one, while many OpenAI-compatible
+ * servers only know `max_tokens`. Start from a guess by host, and remember a server's correction.
+ */
+const tokenParams = new Map<string, TokenParam>();
+const tokenParamKey = (c: Connection) => `${c.baseUrl} ${c.model}`;
+function tokenParamFor(c: Connection): TokenParam {
+  const known = tokenParams.get(tokenParamKey(c));
+  if (known) return known;
+  try {
+    return new URL(c.baseUrl).hostname.endsWith("openai.com") ? "max_completion_tokens" : "max_tokens";
+  } catch {
+    return "max_tokens";
+  }
+}
+
+/** The other limit parameter, when an error says this one isn't supported. */
+function otherTokenParam(param: TokenParam, message: string): TokenParam | null {
+  const other: TokenParam = param === "max_tokens" ? "max_completion_tokens" : "max_tokens";
+  const m = message.toLowerCase();
+  if (!m.includes(param)) return null;
+  return /unsupported|not supported|unknown|unrecognized|extra (inputs|fields)|not permitted|invalid/.test(m) ? other : null;
+}
+
+/**
+ * Reasoning models count their thinking against `max_completion_tokens`, so the limit leaves room
+ * for it on top of the answer. Only tokens actually used are billed.
+ */
+const REASONING_ROOM = 16_000;
+
 async function completeOpenAi(c: Connection, req: Request): Promise<Reply> {
-  const post = async (format: "schema" | "none") => {
+  const limit = req.maxTokens ?? 4000;
+  const post = async (format: "schema" | "none", param: TokenParam) => {
     const res = await fetch(`${c.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}) },
       body: JSON.stringify({
         model: c.model,
-        max_tokens: req.maxTokens ?? 4000,
+        [param]: param === "max_completion_tokens" ? limit + REASONING_ROOM : limit,
         messages: [
           {
             role: "system",
@@ -142,9 +176,20 @@ async function completeOpenAi(c: Connection, req: Request): Promise<Reply> {
     const body = (await res.json().catch(() => ({}))) as ChatResponse;
     return { res, body };
   };
-  let { res, body } = await post("schema");
+  let param = tokenParamFor(c);
+  let format: "schema" | "none" = req.schema ? "schema" : "none";
+  let { res, body } = await post(format, param);
+  const swap = res.status === 400 ? otherTokenParam(param, body.error?.message ?? "") : null;
+  if (swap) {
+    param = swap;
+    tokenParams.set(tokenParamKey(c), param);
+    ({ res, body } = await post(format, param));
+  }
   // Some servers don't support structured output: ask for JSON in the prompt instead.
-  if (!res.ok && req.schema && res.status === 400) ({ res, body } = await post("none"));
+  if (!res.ok && format === "schema" && res.status === 400) {
+    format = "none";
+    ({ res, body } = await post(format, param));
+  }
   if (!res.ok) throw new ProviderError(res.status, body.error?.message ?? res.statusText);
   const choice = body.choices?.[0];
   return { text: (choice?.message?.content ?? "").trim(), refused: Boolean(choice?.message?.refusal), truncated: choice?.finish_reason === "length" };
